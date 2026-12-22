@@ -1,0 +1,6 @@
+{
+  "name": "ShopiQ Billing Software",
+  "description": "Smart GST & Non-GST POS billing software with barcode printers, scanners, inventory management, and complete retail setup by Nexprobyte Technologies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
