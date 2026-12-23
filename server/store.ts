@@ -347,7 +347,9 @@ export function loadDatabase(): ShopiQDatabase {
           ? parsed.faqs
           : INITIAL_FAQS,
       customers: Array.isArray(parsed.customers) ? parsed.customers : [],
-      enquiries: Array.isArray(parsed.enquiries) ? parsed.enquiries : [],
+      enquiries: Array.isArray(parsed.enquiries)
+        ? parsed.enquiries.map((enq) => ({ ...enq, purchaseUrl: enq.purchaseUrl ?? '' }))
+        : [],
       orders: Array.isArray(parsed.orders)
         ? parsed.orders.map((order) => ({
             ...order,

@@ -67,6 +67,7 @@ export interface EnquiryRecord {
   selectedPlan: string;
   selectedHardware: string;
   gstMode: 'GST' | 'Non-GST' | 'Both';
+  purchaseUrl: string;
   message: string;
   status: EnquiryStatus;
   notes: string;

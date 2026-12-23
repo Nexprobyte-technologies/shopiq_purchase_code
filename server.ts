@@ -398,6 +398,7 @@ async function startServer() {
         selectedPlan: selectedPlan || 'GROWTH',
         selectedHardware,
         gstMode,
+        purchaseUrl: '',
         message,
         status: 'New' as EnquiryStatus,
         notes: '',
@@ -636,6 +637,7 @@ async function startServer() {
         selectedPlan: order.planName,
         selectedHardware: '',
         gstMode: 'Both',
+        purchaseUrl: '',
         message: `Payment received for order ${order.id} (${paymentId}). Awaiting admin confirmation. ${order.notes}`.trim(),
         status: 'New',
         notes: `Payment ${paymentId} received for ₹${(order.amount / 100).toFixed(0)}. Confirm in Payment Requests and create customer login.`,
@@ -764,8 +766,7 @@ async function startServer() {
 
   app.patch('/api/admin/enquiries/:id', requireAdmin, (req, res) => {
     const id = cleanText(req.params.id, 60);
-    const rawStatus = cleanText(req.body?.status, 40) as EnquiryStatus;
-    const notes = cleanMultiline(req.body?.notes, 1000);
+    const body = (req.body ?? {}) as Record<string, unknown>;
 
     try {
       const db = loadDatabase();
@@ -774,16 +775,88 @@ async function startServer() {
         res.status(404).json({ error: 'Enquiry not found.' });
         return;
       }
-      if (rawStatus) {
-        if (!ALLOWED_STATUSES.has(rawStatus)) {
-          res.status(400).json({ error: 'Invalid status value.' });
+
+      if (typeof body.name === 'string') {
+        const name = cleanText(body.name, 100);
+        if (name.length < 2) {
+          res.status(400).json({ error: 'Please enter a valid full name.' });
           return;
         }
-        enquiry.status = rawStatus;
+        enquiry.name = name;
       }
-      if (typeof req.body?.notes === 'string') {
-        enquiry.notes = notes;
+      if (typeof body.phone === 'string') {
+        const phone = cleanText(body.phone, 24).replace(/\D/g, '');
+        if (phone.length < 10 || phone.length > 15) {
+          res.status(400).json({ error: 'Please enter a valid 10-digit phone number.' });
+          return;
+        }
+        enquiry.phone = phone;
       }
+      if (typeof body.email === 'string') {
+        const email = cleanText(body.email, 140);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          res.status(400).json({ error: 'Please enter a valid email address.' });
+          return;
+        }
+        enquiry.email = email;
+      }
+      if (typeof body.businessName === 'string') {
+        enquiry.businessName = cleanText(body.businessName, 140);
+      }
+      if (typeof body.businessType === 'string') {
+        enquiry.businessType = cleanText(body.businessType, 100);
+      }
+      if (typeof body.city === 'string') {
+        enquiry.city = cleanText(body.city, 100);
+      }
+      if (typeof body.selectedPlan === 'string') {
+        enquiry.selectedPlan = cleanText(body.selectedPlan, 60) || 'GROWTH';
+      }
+      if (typeof body.selectedHardware === 'string') {
+        enquiry.selectedHardware = cleanText(body.selectedHardware, 120);
+      }
+      if (typeof body.gstMode === 'string') {
+        const gstMode = cleanText(body.gstMode, 20) as 'GST' | 'Non-GST' | 'Both';
+        if (!ALLOWED_GST_MODES.has(gstMode)) {
+          res.status(400).json({ error: 'Invalid GST mode value.' });
+          return;
+        }
+        enquiry.gstMode = gstMode;
+      }
+      if (typeof body.purchaseUrl === 'string') {
+        const purchaseUrl = cleanText(body.purchaseUrl, 300);
+        if (purchaseUrl) {
+          try {
+            const parsedUrl = new URL(purchaseUrl);
+            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+              throw new Error('Invalid protocol');
+            }
+          } catch {
+            res.status(400).json({
+              error: 'Purchase website link must be a valid http:// or https:// URL.',
+            });
+            return;
+          }
+        }
+        enquiry.purchaseUrl = purchaseUrl;
+      }
+      if (typeof body.message === 'string') {
+        enquiry.message = cleanMultiline(body.message, 1200);
+      }
+      if (typeof body.status === 'string') {
+        const rawStatus = cleanText(body.status, 40) as EnquiryStatus;
+        if (rawStatus) {
+          if (!ALLOWED_STATUSES.has(rawStatus)) {
+            res.status(400).json({ error: 'Invalid status value.' });
+            return;
+          }
+          enquiry.status = rawStatus;
+        }
+      }
+      if (typeof body.notes === 'string') {
+        enquiry.notes = cleanMultiline(body.notes, 1000);
+      }
+
       enquiry.updatedAt = new Date().toISOString();
       saveDatabase(db);
       res.json({ enquiry });
@@ -1300,6 +1373,28 @@ async function startServer() {
     }
   });
 
+  app.delete('/api/admin/orders/:id', requireAdmin, (req, res) => {
+    const id = cleanText(req.params.id, 80);
+    try {
+      const db = loadDatabase();
+      const index = db.orders.findIndex((o) => o.id === id);
+      if (index === -1) {
+        res.status(404).json({ error: 'Payment request not found.' });
+        return;
+      }
+      db.orders.splice(index, 1);
+      db.accounts = db.accounts.filter((a) => a.orderId !== id);
+      db.enquiries = db.enquiries.filter(
+        (e) => !(e.type === 'plan' && e.message.includes(id))
+      );
+      saveDatabase(db);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Failed to delete order:', error);
+      res.status(500).json({ error: 'Could not delete payment request.' });
+    }
+  });
+
   app.patch('/api/admin/orders/:id/reject', requireAdmin, (req, res) => {
     const id = cleanText(req.params.id, 80);
     try {
@@ -1326,6 +1421,76 @@ async function startServer() {
     } catch (error) {
       console.error('Failed to reject order:', error);
       res.status(500).json({ error: 'Could not reject payment request.' });
+    }
+  });
+
+  app.patch('/api/admin/customers/:id', requireAdmin, (req, res) => {
+    const id = cleanText(req.params.id, 80);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      const db = loadDatabase();
+      const customer = db.customers.find((c) => c.id === id);
+      if (!customer) {
+        res.status(404).json({ error: 'Customer not found.' });
+        return;
+      }
+      if (typeof body.name === 'string') {
+        const name = cleanText(body.name, 100);
+        if (name.length < 2) {
+          res.status(400).json({ error: 'Please enter a valid full name.' });
+          return;
+        }
+        customer.name = name;
+      }
+      if (typeof body.phone === 'string') {
+        const phone = cleanText(body.phone, 24).replace(/\D/g, '');
+        if (phone.length < 10 || phone.length > 15) {
+          res.status(400).json({ error: 'Please enter a valid 10-digit phone number.' });
+          return;
+        }
+        customer.phone = phone;
+      }
+      if (typeof body.email === 'string') {
+        const email = cleanText(body.email, 140);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          res.status(400).json({ error: 'Please enter a valid email address.' });
+          return;
+        }
+        customer.email = email;
+      }
+      if (typeof body.businessName === 'string') {
+        customer.businessName = cleanText(body.businessName, 140);
+      }
+      if (typeof body.businessType === 'string') {
+        customer.businessType = cleanText(body.businessType, 100);
+      }
+      if (typeof body.city === 'string') {
+        customer.city = cleanText(body.city, 100);
+      }
+      customer.updatedAt = new Date().toISOString();
+      saveDatabase(db);
+      res.json({ customer });
+    } catch (error) {
+      console.error('Failed to update customer:', error);
+      res.status(500).json({ error: 'Could not update customer.' });
+    }
+  });
+
+  app.delete('/api/admin/customers/:id', requireAdmin, (req, res) => {
+    const id = cleanText(req.params.id, 80);
+    try {
+      const db = loadDatabase();
+      const index = db.customers.findIndex((c) => c.id === id);
+      if (index === -1) {
+        res.status(404).json({ error: 'Customer not found.' });
+        return;
+      }
+      db.customers.splice(index, 1);
+      saveDatabase(db);
+      res.json({ success: true });
+    } catch (error) {
+      console.error('Failed to delete customer:', error);
+      res.status(500).json({ error: 'Could not delete customer.' });
     }
   });
 

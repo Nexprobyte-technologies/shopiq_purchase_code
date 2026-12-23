@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   CalendarCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   CreditCard,
   HelpCircle,
@@ -13,6 +15,7 @@ import {
   LogOut,
   MessageCircle,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   Save,
@@ -41,6 +44,8 @@ import {
   PAYMENT_SUCCESS_URL,
   type AdminAuthStatus,
   type AdminDashboardData,
+  type CustomerRecord,
+  type EnquiryRecord,
   type EnquiryStatus,
   type FaqItem,
   type HardwareProduct,
@@ -56,6 +61,95 @@ interface AdminDashboardProps {
 }
 
 type AdminTab = 'orders' | 'hero' | 'enquiries' | 'customers' | 'plans' | 'hardware' | 'faqs';
+
+type ListKey = 'orders' | 'enquiries' | 'customers' | 'plans' | 'hardware' | 'faqs';
+
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50];
+
+function Pagination({
+  page,
+  pageSize,
+  total,
+  onPageChange,
+  onPageSizeChange,
+  itemLabel,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  itemLabel: string;
+}) {
+  if (total === 0) {
+    return null;
+  }
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(total, page * pageSize);
+  const pages: number[] = [];
+  for (let p = 1; p <= totalPages; p += 1) {
+    pages.push(p);
+  }
+  return (
+    <div className="flex flex-col gap-3 border-t border-[#070A2E]/8 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-xs text-[#070A2E]/60">
+        Showing{' '}
+        <span className="font-semibold text-[#070A2E]">
+          {start}–{end}
+        </span>{' '}
+        of <span className="font-semibold text-[#070A2E]">{total}</span> {itemLabel}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <select
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          aria-label="Items per page"
+          className="mr-1 rounded-lg border border-[#070A2E]/15 bg-white px-2 py-1.5 text-xs font-medium text-[#070A2E] focus:border-[#0090FF] focus:outline-none"
+        >
+          {PAGE_SIZE_OPTIONS.map((n) => (
+            <option key={n} value={n}>
+              {n} / page
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          aria-label="Previous page"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#070A2E]/15 text-[#070A2E] hover:bg-[#F6F4FF] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        {pages.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onPageChange(p)}
+            aria-current={p === page ? 'page' : undefined}
+            className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-xs font-semibold ${
+              p === page
+                ? 'shopiq-gradient-bg text-white shadow-sm shadow-[#0090FF]/25'
+                : 'border border-[#070A2E]/15 text-[#070A2E] hover:bg-[#F6F4FF]'
+            }`}
+          >
+            {p}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          aria-label="Next page"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#070A2E]/15 text-[#070A2E] hover:bg-[#F6F4FF] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 const STATUS_OPTIONS: EnquiryStatus[] = [
   'New',
@@ -109,6 +203,67 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
   const [orderBusyId, setOrderBusyId] = useState<string | null>(null);
   const [resetDrafts, setResetDrafts] = useState<Record<string, string>>({});
   const [linkDrafts, setLinkDrafts] = useState<Record<string, string>>({});
+
+  // Enquiry edit state
+  const [editingEnquiryId, setEditingEnquiryId] = useState<string | null>(null);
+  const [enquiryDraft, setEnquiryDraft] = useState<{
+    name: string;
+    phone: string;
+    email: string;
+    businessName: string;
+    businessType: string;
+    city: string;
+    selectedPlan: string;
+    selectedHardware: string;
+    gstMode: 'GST' | 'Non-GST' | 'Both';
+    purchaseUrl: string;
+    message: string;
+    status: EnquiryStatus;
+    notes: string;
+  } | null>(null);
+
+  // Customer edit state
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [customerDraft, setCustomerDraft] = useState<{
+    name: string;
+    phone: string;
+    email: string;
+    businessName: string;
+    businessType: string;
+    city: string;
+  } | null>(null);
+  const [customerBusyId, setCustomerBusyId] = useState<string | null>(null);
+
+  // Pagination state for every admin list
+  const [listPages, setListPages] = useState<
+    Record<ListKey, { page: number; pageSize: number }>
+  >({
+    orders: { page: 1, pageSize: 5 },
+    enquiries: { page: 1, pageSize: 5 },
+    customers: { page: 1, pageSize: 10 },
+    plans: { page: 1, pageSize: 10 },
+    hardware: { page: 1, pageSize: 10 },
+    faqs: { page: 1, pageSize: 10 },
+  });
+
+  const setListPage = (key: ListKey, page: number) =>
+    setListPages((prev) => ({ ...prev, [key]: { ...prev[key], page } }));
+
+  const setListPageSize = (key: ListKey, pageSize: number) =>
+    setListPages((prev) => ({ ...prev, [key]: { page: 1, pageSize } }));
+
+  const paginate = <T,>(items: T[], key: ListKey) => {
+    const { page: requestedPage, pageSize } = listPages[key];
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const page = Math.min(Math.max(1, requestedPage), totalPages);
+    return {
+      items: items.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      totalPages,
+      total: items.length,
+    };
+  };
 
   // Hero section content edit state
   const [heroDraft, setHeroDraft] = useState<{
@@ -306,6 +461,13 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
     });
   }, [dashboard, enquiryQuery, statusFilter]);
 
+  const pagedOrders = paginate(dashboard?.orders ?? [], 'orders');
+  const pagedEnquiries = paginate(filteredEnquiries, 'enquiries');
+  const pagedCustomers = paginate(dashboard?.customers ?? [], 'customers');
+  const pagedPlans = paginate(dashboard?.plans ?? [], 'plans');
+  const pagedHardware = paginate(dashboard?.hardware ?? [], 'hardware');
+  const pagedFaqs = paginate(dashboard?.faqs ?? [], 'faqs');
+
   const handleUpdateEnquiry = async (
     id: string,
     payload: { status?: EnquiryStatus; notes?: string }
@@ -321,6 +483,129 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
       showNotice('ok', 'Enquiry updated.');
     } catch (err) {
       showNotice('err', err instanceof Error ? err.message : 'Update failed.');
+    }
+  };
+
+  const handleDeleteOrder = async (order: PaymentOrderRecord) => {
+    const confirmed = window.confirm(
+      `Delete payment request ${order.id} for ${order.customerName}? This also removes the customer login created for this order.`
+    );
+    if (!confirmed) return;
+    const key = `del-${order.id}`;
+    setOrderBusyId(key);
+    try {
+      const res = await adminFetch(`/api/admin/orders/${order.id}`, { method: 'DELETE' });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not delete payment request.');
+      await loadDashboard();
+      showNotice('ok', 'Payment request deleted.');
+    } catch (err) {
+      showNotice(
+        'err',
+        err instanceof Error ? err.message : 'Could not delete payment request.'
+      );
+    } finally {
+      setOrderBusyId(null);
+    }
+  };
+
+  const startEditEnquiry = (enq: EnquiryRecord) => {
+    setEditingEnquiryId(enq.id);
+    setEnquiryDraft({
+      name: enq.name,
+      phone: enq.phone,
+      email: enq.email,
+      businessName: enq.businessName,
+      businessType: enq.businessType,
+      city: enq.city,
+      selectedPlan: enq.selectedPlan,
+      selectedHardware: enq.selectedHardware,
+      gstMode: enq.gstMode,
+      purchaseUrl: enq.purchaseUrl || '',
+      message: enq.message,
+      status: enq.status,
+      notes: notesDraft[enq.id] ?? enq.notes,
+    });
+  };
+
+  const handleSaveEnquiry = async (id: string) => {
+    if (!enquiryDraft) return;
+    try {
+      const res = await adminFetch(`/api/admin/enquiries/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(enquiryDraft),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not update enquiry.');
+      setEditingEnquiryId(null);
+      setEnquiryDraft(null);
+      setNotesDraft((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      await loadDashboard();
+      showNotice('ok', 'Enquiry updated.');
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Could not update enquiry.');
+    }
+  };
+
+  const startEditCustomer = (cust: CustomerRecord) => {
+    setEditingCustomerId(cust.id);
+    setCustomerDraft({
+      name: cust.name,
+      phone: cust.phone,
+      email: cust.email,
+      businessName: cust.businessName,
+      businessType: cust.businessType,
+      city: cust.city,
+    });
+  };
+
+  const handleSaveCustomer = async (id: string) => {
+    if (!customerDraft) return;
+    setCustomerBusyId(id);
+    try {
+      const res = await adminFetch(`/api/admin/customers/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(customerDraft),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not update customer.');
+      setEditingCustomerId(null);
+      setCustomerDraft(null);
+      await loadDashboard();
+      showNotice('ok', 'Customer updated.');
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Could not update customer.');
+    } finally {
+      setCustomerBusyId(null);
+    }
+  };
+
+  const handleDeleteCustomer = async (cust: CustomerRecord) => {
+    const confirmed = window.confirm(
+      `Delete customer ${cust.name}? This removes the customer record only; payment requests and portal logins are not affected.`
+    );
+    if (!confirmed) return;
+    setCustomerBusyId(cust.id);
+    try {
+      const res = await adminFetch(`/api/admin/customers/${cust.id}`, {
+        method: 'DELETE',
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(data.error || 'Could not delete customer.');
+      if (editingCustomerId === cust.id) {
+        setEditingCustomerId(null);
+        setCustomerDraft(null);
+      }
+      await loadDashboard();
+      showNotice('ok', 'Customer deleted.');
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Could not delete customer.');
+    } finally {
+      setCustomerBusyId(null);
     }
   };
 
@@ -1395,8 +1680,9 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                 for confirmation.
               </div>
             ) : (
-              <div className="space-y-4">
-                {dashboard.orders.map((order) => {
+              <>
+                <div className="space-y-4">
+                  {pagedOrders.items.map((order) => {
                   const paid = order.status === 'paid';
                   const pending = paid && order.approvalStatus === 'pending';
                   const approved = order.approvalStatus === 'approved';
@@ -1408,6 +1694,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                   const resetBusy = orderBusyId === resetKey;
                   const linkKey = `link-${order.id}`;
                   const linkBusy = orderBusyId === linkKey;
+                  const deleteBusy = orderBusyId === `del-${order.id}`;
                   const currentLink = order.purchaseUrl || PAYMENT_SUCCESS_URL;
 
                   return (
@@ -1463,12 +1750,28 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                           </p>
                         </div>
 
-                        {pending && (
-                          <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
-                            <CreditCard className="h-3.5 w-3.5" />
-                            <span>Paid</span>
-                          </div>
-                        )}
+                        <div className="flex shrink-0 items-center gap-2">
+                          {pending && (
+                            <div className="flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+                              <CreditCard className="h-3.5 w-3.5" />
+                              <span>Paid</span>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            disabled={deleteBusy}
+                            onClick={() => void handleDeleteOrder(order)}
+                            aria-label={`Delete payment request ${order.id}`}
+                            title="Delete payment request"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60"
+                          >
+                            {deleteBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
                       </div>
 
                       {pending && (
@@ -1635,8 +1938,17 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                       )}
                     </article>
                   );
-                })}
-              </div>
+                  })}
+                </div>
+                <Pagination
+                  page={pagedOrders.page}
+                  pageSize={pagedOrders.pageSize}
+                  total={pagedOrders.total}
+                  onPageChange={(p) => setListPage('orders', p)}
+                  onPageSizeChange={(s) => setListPageSize('orders', s)}
+                  itemLabel="payment requests"
+                />
+              </>
             )}
           </section>
         )}
@@ -1650,7 +1962,10 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                 <input
                   type="text"
                   value={enquiryQuery}
-                  onChange={(e) => setEnquiryQuery(e.target.value)}
+                  onChange={(e) => {
+                    setEnquiryQuery(e.target.value);
+                    setListPage('enquiries', 1);
+                  }}
                   placeholder="Search name, phone, shop, or city..."
                   className="w-full rounded-xl border border-[#070A2E]/12 bg-white py-2 pl-9 pr-3 text-sm focus:border-[#0090FF] focus:outline-none"
                 />
@@ -1658,7 +1973,10 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
 
               <select
                 value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | EnquiryStatus)}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value as 'ALL' | EnquiryStatus);
+                  setListPage('enquiries', 1);
+                }}
                 aria-label="Filter enquiries by status"
                 className="rounded-xl border border-[#070A2E]/12 bg-white px-3 py-2 text-sm font-medium focus:border-[#0090FF] focus:outline-none"
               >
@@ -1677,113 +1995,393 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                 the website appear here automatically.
               </div>
             ) : (
-              <div className="space-y-4">
-                {filteredEnquiries.map((enq) => {
+              <>
+                <div className="space-y-4">
+                  {pagedEnquiries.items.map((enq) => {
                   const currentNotes = notesDraft[enq.id] ?? enq.notes;
+                  const inputClass =
+                    'mt-1 w-full rounded-lg border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3 py-2 text-xs focus:border-[#0090FF] focus:bg-white focus:outline-none';
                   return (
                     <article
                       key={enq.id}
                       className="rounded-2xl border border-[#070A2E]/10 bg-white p-5 shadow-sm"
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-4">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2.5">
+                      {editingEnquiryId === enq.id && enquiryDraft ? (
+                        <div className="space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <h3 className="font-display text-base font-bold text-[#070A2E]">
-                              {enq.name}
+                              Edit Enquiry
                             </h3>
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${getStatusClass(
-                                enq.status
-                              )}`}
-                            >
-                              {enq.status}
-                            </span>
-                            <span className="text-xs text-[#070A2E]/50">
-                              {enq.type} · {enq.selectedPlan} · {enq.gstMode}
-                            </span>
+                            <span className="text-[11px] text-[#070A2E]/45">{enq.id}</span>
                           </div>
-                          <p className="mt-1 text-sm text-[#070A2E]/75 tabular-nums">
-                            {enq.phone}
-                            {enq.email ? ` · ${enq.email}` : ''}
-                            {enq.businessName ? ` · ${enq.businessName}` : ''}
-                            {enq.city ? ` · ${enq.city}` : ''}
-                          </p>
-                          {enq.selectedHardware && (
-                            <p className="mt-1 text-xs font-medium text-[#7B2CFF]">
-                              Hardware enquiry: {enq.selectedHardware}
-                            </p>
-                          )}
-                          {enq.message && (
-                            <p className="mt-2 rounded-xl bg-[#F6F4FF] px-3.5 py-2 text-sm text-[#070A2E]/80">
-                              {enq.message}
-                            </p>
-                          )}
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            value={enq.status}
-                            onChange={(e) =>
-                              void handleUpdateEnquiry(enq.id, {
-                                status: e.target.value as EnquiryStatus,
-                              })
-                            }
-                            aria-label={`Update status for ${enq.name}`}
-                            className="rounded-lg border border-[#070A2E]/15 bg-[#F6F4FF]/50 px-2.5 py-1.5 text-xs font-semibold"
-                          >
-                            {STATUS_OPTIONS.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                          <a
-                            href={buildWhatsAppLink(
-                              `Hello ${enq.name}, thank you for contacting ShopiQ Billing Software regarding the ${enq.selectedPlan} bundle.`
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#070A2E]/15 px-2.5 py-1.5 text-xs font-semibold text-[#070A2E] hover:bg-[#F6F4FF]"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5 text-[#25D366]" />
-                            <span>WhatsApp</span>
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteEnquiry(enq.id)}
-                            aria-label={`Delete enquiry from ${enq.name}`}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Full Name
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.name}
+                                onChange={(e) =>
+                                  setEnquiryDraft({ ...enquiryDraft, name: e.target.value })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Phone / WhatsApp
+                              </label>
+                              <input
+                                type="tel"
+                                value={enquiryDraft.phone}
+                                onChange={(e) =>
+                                  setEnquiryDraft({ ...enquiryDraft, phone: e.target.value })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Email
+                              </label>
+                              <input
+                                type="email"
+                                value={enquiryDraft.email}
+                                onChange={(e) =>
+                                  setEnquiryDraft({ ...enquiryDraft, email: e.target.value })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Shop / Business Name
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.businessName}
+                                onChange={(e) =>
+                                  setEnquiryDraft({
+                                    ...enquiryDraft,
+                                    businessName: e.target.value,
+                                  })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Business Type
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.businessType}
+                                onChange={(e) =>
+                                  setEnquiryDraft({
+                                    ...enquiryDraft,
+                                    businessType: e.target.value,
+                                  })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                City / District
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.city}
+                                onChange={(e) =>
+                                  setEnquiryDraft({ ...enquiryDraft, city: e.target.value })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                          </div>
 
-                      <div className="mt-4 flex flex-col gap-2 border-t border-[#070A2E]/8 pt-3 sm:flex-row sm:items-center">
-                        <input
-                          type="text"
-                          value={currentNotes}
-                          onChange={(e) =>
-                            setNotesDraft((prev) => ({ ...prev, [enq.id]: e.target.value }))
-                          }
-                          placeholder="Internal follow-up notes..."
-                          className="flex-1 rounded-lg border border-[#070A2E]/12 bg-[#F6F4FF]/40 px-3 py-1.5 text-xs focus:border-[#0090FF] focus:bg-white focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void handleUpdateEnquiry(enq.id, { notes: currentNotes })
-                          }
-                          className="inline-flex items-center justify-center gap-1.5 rounded-lg shopiq-gradient-bg px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25 whitespace-nowrap"
-                        >
-                          <Save className="h-3.5 w-3.5" />
-                          <span>Save Note</span>
-                        </button>
-                      </div>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Selected Plan
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.selectedPlan}
+                                onChange={(e) =>
+                                  setEnquiryDraft({
+                                    ...enquiryDraft,
+                                    selectedPlan: e.target.value,
+                                  })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Selected Hardware
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.selectedHardware}
+                                onChange={(e) =>
+                                  setEnquiryDraft({
+                                    ...enquiryDraft,
+                                    selectedHardware: e.target.value,
+                                  })
+                                }
+                                className={inputClass}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                GST Mode
+                              </label>
+                              <select
+                                value={enquiryDraft.gstMode}
+                                onChange={(e) =>
+                                  setEnquiryDraft({
+                                    ...enquiryDraft,
+                                    gstMode: e.target.value as 'GST' | 'Non-GST' | 'Both',
+                                  })
+                                }
+                                className={inputClass}
+                              >
+                                <option value="GST">GST</option>
+                                <option value="Non-GST">Non-GST</option>
+                                <option value="Both">Both</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-[#070A2E]">
+                              Purchase Website Link
+                            </label>
+                            <input
+                              type="url"
+                              value={enquiryDraft.purchaseUrl}
+                              onChange={(e) =>
+                                setEnquiryDraft({
+                                  ...enquiryDraft,
+                                  purchaseUrl: e.target.value,
+                                })
+                              }
+                              placeholder="https://your-purchase-website.com/"
+                              className={inputClass}
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-semibold text-[#070A2E]">
+                              Message
+                            </label>
+                            <textarea
+                              rows={2}
+                              value={enquiryDraft.message}
+                              onChange={(e) =>
+                                setEnquiryDraft({ ...enquiryDraft, message: e.target.value })
+                              }
+                              className={inputClass}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Status
+                              </label>
+                              <select
+                                value={enquiryDraft.status}
+                                onChange={(e) =>
+                                  setEnquiryDraft({
+                                    ...enquiryDraft,
+                                    status: e.target.value as EnquiryStatus,
+                                  })
+                                }
+                                className={inputClass}
+                              >
+                                {STATUS_OPTIONS.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#070A2E]">
+                                Internal Notes
+                              </label>
+                              <input
+                                type="text"
+                                value={enquiryDraft.notes}
+                                onChange={(e) =>
+                                  setEnquiryDraft({ ...enquiryDraft, notes: e.target.value })
+                                }
+                                placeholder="Internal follow-up notes..."
+                                className={inputClass}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveEnquiry(enq.id)}
+                              className="inline-flex items-center gap-1.5 rounded-lg shopiq-gradient-bg px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              <span>Save Changes</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingEnquiryId(null);
+                                setEnquiryDraft(null);
+                              }}
+                              className="rounded-lg border border-[#070A2E]/15 px-4 py-2 text-xs font-semibold text-[#070A2E] hover:bg-[#F6F4FF]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap items-start justify-between gap-4">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <h3 className="font-display text-base font-bold text-[#070A2E]">
+                                  {enq.name}
+                                </h3>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${getStatusClass(
+                                    enq.status
+                                  )}`}
+                                >
+                                  {enq.status}
+                                </span>
+                                <span className="text-xs text-[#070A2E]/50">
+                                  {enq.type} · {enq.selectedPlan} · {enq.gstMode}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-sm text-[#070A2E]/75 tabular-nums">
+                                {enq.phone}
+                                {enq.email ? ` · ${enq.email}` : ''}
+                                {enq.businessName ? ` · ${enq.businessName}` : ''}
+                                {enq.city ? ` · ${enq.city}` : ''}
+                              </p>
+                              {enq.selectedHardware && (
+                                <p className="mt-1 text-xs font-medium text-[#7B2CFF]">
+                                  Hardware enquiry: {enq.selectedHardware}
+                                </p>
+                              )}
+                              {enq.purchaseUrl && (
+                                <p className="mt-1.5 text-xs">
+                                  <span className="font-semibold text-[#070A2E]/60">
+                                    Purchase link:{' '}
+                                  </span>
+                                  <a
+                                    href={enq.purchaseUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="break-all font-medium text-[#0090FF] underline underline-offset-2"
+                                  >
+                                    {enq.purchaseUrl}
+                                  </a>
+                                </p>
+                              )}
+                              {enq.message && (
+                                <p className="mt-2 rounded-xl bg-[#F6F4FF] px-3.5 py-2 text-sm text-[#070A2E]/80">
+                                  {enq.message}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                value={enq.status}
+                                onChange={(e) =>
+                                  void handleUpdateEnquiry(enq.id, {
+                                    status: e.target.value as EnquiryStatus,
+                                  })
+                                }
+                                aria-label={`Update status for ${enq.name}`}
+                                className="rounded-lg border border-[#070A2E]/15 bg-[#F6F4FF]/50 px-2.5 py-1.5 text-xs font-semibold"
+                              >
+                                {STATUS_OPTIONS.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </select>
+                              <a
+                                href={buildWhatsAppLink(
+                                  `Hello ${enq.name}, thank you for contacting ShopiQ Billing Software regarding the ${enq.selectedPlan} bundle.`
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#070A2E]/15 px-2.5 py-1.5 text-xs font-semibold text-[#070A2E] hover:bg-[#F6F4FF]"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5 text-[#25D366]" />
+                                <span>WhatsApp</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => startEditEnquiry(enq)}
+                                className="inline-flex items-center gap-1 rounded-lg shopiq-gradient-bg px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteEnquiry(enq.id)}
+                                aria-label={`Delete enquiry from ${enq.name}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 flex flex-col gap-2 border-t border-[#070A2E]/8 pt-3 sm:flex-row sm:items-center">
+                            <input
+                              type="text"
+                              value={currentNotes}
+                              onChange={(e) =>
+                                setNotesDraft((prev) => ({ ...prev, [enq.id]: e.target.value }))
+                              }
+                              placeholder="Internal follow-up notes..."
+                              className="flex-1 rounded-lg border border-[#070A2E]/12 bg-[#F6F4FF]/40 px-3 py-1.5 text-xs focus:border-[#0090FF] focus:bg-white focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleUpdateEnquiry(enq.id, { notes: currentNotes })
+                              }
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg shopiq-gradient-bg px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25 whitespace-nowrap"
+                            >
+                              <Save className="h-3.5 w-3.5" />
+                              <span>Save Note</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </article>
                   );
-                })}
-              </div>
+                  })}
+                </div>
+                <Pagination
+                  page={pagedEnquiries.page}
+                  pageSize={pagedEnquiries.pageSize}
+                  total={pagedEnquiries.total}
+                  onPageChange={(p) => setListPage('enquiries', p)}
+                  onPageSizeChange={(s) => setListPageSize('enquiries', s)}
+                  itemLabel="enquiries"
+                />
+              </>
             )}
           </section>
         )}
@@ -1797,40 +2395,227 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                 submit an enquiry or demo form.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[680px] text-left text-sm">
-                  <thead className="border-b border-[#070A2E]/10 bg-[#F6F4FF] text-xs font-semibold text-[#070A2E]/70">
-                    <tr>
-                      <th className="px-5 py-3">Customer</th>
-                      <th className="px-5 py-3">Phone</th>
-                      <th className="px-5 py-3">Business</th>
-                      <th className="px-5 py-3">Category</th>
-                      <th className="px-5 py-3">City</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#070A2E]/8">
-                    {dashboard.customers.map((cust) => (
-                      <tr key={cust.id} className="hover:bg-[#F6F4FF]/40">
-                        <td className="px-5 py-3 font-semibold">{cust.name}</td>
-                        <td className="px-5 py-3 tabular-nums">{cust.phone}</td>
-                        <td className="px-5 py-3">{cust.businessName || '—'}</td>
-                        <td className="px-5 py-3 text-[#070A2E]/70">
-                          {cust.businessType || '—'}
-                        </td>
-                        <td className="px-5 py-3 text-[#070A2E]/70">{cust.city || '—'}</td>
+              <>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[820px] text-left text-sm">
+                    <thead className="border-b border-[#070A2E]/10 bg-[#F6F4FF] text-xs font-semibold text-[#070A2E]/70">
+                      <tr>
+                        <th className="px-5 py-3">Customer</th>
+                        <th className="px-5 py-3">Phone</th>
+                        <th className="px-5 py-3">Email</th>
+                        <th className="px-5 py-3">Business</th>
+                        <th className="px-5 py-3">Category</th>
+                        <th className="px-5 py-3">City</th>
+                        <th className="px-5 py-3 text-right">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-[#070A2E]/8">
+                      {pagedCustomers.items.map((cust) => {
+                        const busy = customerBusyId === cust.id;
+                        const inputClass =
+                          'mt-1 w-full rounded-lg border border-[#070A2E]/15 bg-white px-3 py-2 text-xs focus:border-[#0090FF] focus:outline-none';
+                        return editingCustomerId === cust.id && customerDraft ? (
+                          <tr key={cust.id} className="bg-[#F6F4FF]/50">
+                            <td colSpan={7} className="px-5 py-4">
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <h3 className="font-display text-sm font-bold text-[#070A2E]">
+                                    Edit Customer
+                                  </h3>
+                                  <span className="text-[11px] text-[#070A2E]/45">
+                                    {cust.id}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#070A2E]">
+                                      Full Name
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={customerDraft.name}
+                                      onChange={(e) =>
+                                        setCustomerDraft({
+                                          ...customerDraft,
+                                          name: e.target.value,
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#070A2E]">
+                                      Phone / WhatsApp
+                                    </label>
+                                    <input
+                                      type="tel"
+                                      value={customerDraft.phone}
+                                      onChange={(e) =>
+                                        setCustomerDraft({
+                                          ...customerDraft,
+                                          phone: e.target.value,
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#070A2E]">
+                                      Email
+                                    </label>
+                                    <input
+                                      type="email"
+                                      value={customerDraft.email}
+                                      onChange={(e) =>
+                                        setCustomerDraft({
+                                          ...customerDraft,
+                                          email: e.target.value,
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#070A2E]">
+                                      Shop / Business Name
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={customerDraft.businessName}
+                                      onChange={(e) =>
+                                        setCustomerDraft({
+                                          ...customerDraft,
+                                          businessName: e.target.value,
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#070A2E]">
+                                      Business Type
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={customerDraft.businessType}
+                                      onChange={(e) =>
+                                        setCustomerDraft({
+                                          ...customerDraft,
+                                          businessType: e.target.value,
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs font-semibold text-[#070A2E]">
+                                      City / District
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={customerDraft.city}
+                                      onChange={(e) =>
+                                        setCustomerDraft({
+                                          ...customerDraft,
+                                          city: e.target.value,
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleSaveCustomer(cust.id)}
+                                    className="inline-flex items-center gap-1.5 rounded-lg shopiq-gradient-bg px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25 disabled:opacity-60"
+                                  >
+                                    {busy ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Save className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>Save Changes</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingCustomerId(null);
+                                      setCustomerDraft(null);
+                                    }}
+                                    className="rounded-lg border border-[#070A2E]/15 px-4 py-2 text-xs font-semibold text-[#070A2E] hover:bg-[#F6F4FF]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        ) : (
+                          <tr key={cust.id} className="hover:bg-[#F6F4FF]/40">
+                            <td className="px-5 py-3 font-semibold">{cust.name}</td>
+                            <td className="px-5 py-3 tabular-nums">{cust.phone}</td>
+                            <td className="px-5 py-3 text-[#070A2E]/70">
+                              {cust.email || '—'}
+                            </td>
+                            <td className="px-5 py-3">{cust.businessName || '—'}</td>
+                            <td className="px-5 py-3 text-[#070A2E]/70">
+                              {cust.businessType || '—'}
+                            </td>
+                            <td className="px-5 py-3 text-[#070A2E]/70">
+                              {cust.city || '—'}
+                            </td>
+                            <td className="px-5 py-3">
+                              <div className="flex items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => startEditCustomer(cust)}
+                                  aria-label={`Edit customer ${cust.name}`}
+                                  className="inline-flex items-center gap-1 rounded-lg shopiq-gradient-bg px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  <span>Edit</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteCustomer(cust)}
+                                  aria-label={`Delete customer ${cust.name}`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-60"
+                                >
+                                  {busy ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination
+                  page={pagedCustomers.page}
+                  pageSize={pagedCustomers.pageSize}
+                  total={pagedCustomers.total}
+                  onPageChange={(p) => setListPage('customers', p)}
+                  onPageSizeChange={(s) => setListPageSize('customers', s)}
+                  itemLabel="customers"
+                />
+              </>
             )}
           </section>
         )}
 
         {/* PRICING PLANS TAB */}
         {tab === 'plans' && dashboard && (
-          <section className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-            {dashboard.plans.map((plan) => {
+          <section className="space-y-4">
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+              {pagedPlans.items.map((plan) => {
               const isEditing = editingPlanId === plan.id && planDraft;
               return (
                 <article
@@ -1944,8 +2729,17 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                     </>
                   )}
                 </article>
-              );
-            })}
+                );
+              })}
+            </div>
+            <Pagination
+              page={pagedPlans.page}
+              pageSize={pagedPlans.pageSize}
+              total={pagedPlans.total}
+              onPageChange={(p) => setListPage('plans', p)}
+              onPageSizeChange={(s) => setListPageSize('plans', s)}
+              itemLabel="plans"
+            />
           </section>
         )}
 
@@ -2068,7 +2862,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
             )}
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {dashboard.hardware.map((item) => (
+              {pagedHardware.items.map((item) => (
                 <article
                   key={item.id}
                   className="flex flex-col rounded-2xl border border-[#070A2E]/10 bg-white p-5 shadow-sm"
@@ -2098,6 +2892,14 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                 </article>
               ))}
             </div>
+            <Pagination
+              page={pagedHardware.page}
+              pageSize={pagedHardware.pageSize}
+              total={pagedHardware.total}
+              onPageChange={(p) => setListPage('hardware', p)}
+              onPageSizeChange={(s) => setListPageSize('hardware', s)}
+              itemLabel="hardware products"
+            />
           </section>
         )}
 
@@ -2168,7 +2970,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
             )}
 
             <div className="space-y-3">
-              {dashboard.faqs.map((faq) => (
+              {pagedFaqs.items.map((faq) => (
                 <article
                   key={faq.id}
                   className="rounded-2xl border border-[#070A2E]/10 bg-white p-5 shadow-sm"
@@ -2202,6 +3004,14 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                 </article>
               ))}
             </div>
+            <Pagination
+              page={pagedFaqs.page}
+              pageSize={pagedFaqs.pageSize}
+              total={pagedFaqs.total}
+              onPageChange={(p) => setListPage('faqs', p)}
+              onPageSizeChange={(s) => setListPageSize('faqs', s)}
+              itemLabel="FAQs"
+            />
           </section>
         )}
           </div>

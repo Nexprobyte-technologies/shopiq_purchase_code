@@ -248,17 +248,36 @@
     },
     {
       "id": "cust-10e01ac0",
-      "name": "Nandha",
+      "name": "murali nex",
       "phone": "06200862199",
       "email": "muralinex192@gmail.com",
       "businessName": "Engineer",
       "businessType": "",
       "city": "Bokaro",
       "createdAt": "2026-12-21T12:52:25.808Z",
-      "updatedAt": "2026-12-21T12:52:25.808Z"
+      "updatedAt": "2026-12-22T06:51:52.232Z"
     }
   ],
   "enquiries": [
+    {
+      "id": "enq-bf710641",
+      "customerId": "cust-10e01ac0",
+      "type": "plan",
+      "name": "murali nex",
+      "phone": "06200862199",
+      "email": "muralinex192@gmail.com",
+      "businessName": "Engineer",
+      "businessType": "",
+      "city": "Bokaro",
+      "selectedPlan": "GROWTH",
+      "selectedHardware": "",
+      "gstMode": "Both",
+      "message": "Payment received for order ord-7d86d626 (demopay-7e6d9483). Awaiting admin confirmation.",
+      "status": "Converted",
+      "notes": "Payment demopay-7e6d9483 received for ₹5999. Confirm in Payment Requests and create customer login. Confirmed. Customer login \"shop01\" created.",
+      "createdAt": "2026-12-22T06:51:52.232Z",
+      "updatedAt": "2026-12-22T06:55:01.961Z"
+    },
     {
       "id": "enq-2caefb98",
       "customerId": "cust-879b1209",
@@ -356,6 +375,28 @@
     }
   ],
   "orders": [
+    {
+      "id": "ord-7d86d626",
+      "planId": "plan-growth",
+      "planName": "GROWTH",
+      "amount": 599900,
+      "currency": "INR",
+      "status": "paid",
+      "approvalStatus": "approved",
+      "approvedAt": "2026-12-22T06:55:01.961Z",
+      "loginUsername": "shop01",
+      "purchaseUrl": "https://permium-billing-software.vercel.app/",
+      "razorpayOrderId": "",
+      "razorpayPaymentId": "demopay-7e6d9483",
+      "customerName": "murali nex",
+      "phone": "06200862199",
+      "email": "muralinex192@gmail.com",
+      "businessName": "Engineer",
+      "city": "Bokaro",
+      "notes": "",
+      "createdAt": "2026-12-22T06:51:52.223Z",
+      "updatedAt": "2026-12-22T06:55:01.961Z"
+    },
     {
       "id": "ord-99312fd3",
       "planId": "plan-starter",
@@ -489,6 +530,17 @@
       "active": true,
       "createdAt": "2026-12-22T04:48:21.332Z",
       "updatedAt": "2026-12-22T05:06:44.651Z"
+    },
+    {
+      "id": "acct-cf6e07a9",
+      "customerId": "cust-10e01ac0",
+      "orderId": "ord-7d86d626",
+      "username": "shop01",
+      "salt": "c554f6a4685dfac7f08e8c295f951df7",
+      "hash": "010230354168c185ee5ae24100f0f6850640332742f3980063438f306bbe3cdaf35eccf5ad136773f69a5e5a25922053f961fe877ae61c81396dd5d894390a01",
+      "active": true,
+      "createdAt": "2026-12-22T06:55:01.961Z",
+      "updatedAt": "2026-12-22T06:55:01.961Z"
     }
   ]
 }
