@@ -292,10 +292,50 @@
       "businessType": "",
       "city": "Bokaro",
       "createdAt": "2026-12-21T12:52:25.808Z",
-      "updatedAt": "2026-12-22T06:51:52.232Z"
+      "updatedAt": "2026-12-23T12:40:19.504Z"
     }
   ],
   "enquiries": [
+    {
+      "id": "enq-10c00d83",
+      "customerId": "cust-10e01ac0",
+      "type": "plan",
+      "name": "murali nex",
+      "phone": "06200862199",
+      "email": "muralinex192@gmail.com",
+      "businessName": "Engineer",
+      "businessType": "",
+      "city": "Bokaro",
+      "selectedPlan": "STARTER",
+      "selectedHardware": "",
+      "gstMode": "Both",
+      "purchaseUrl": "",
+      "message": "New Buy Now request for the STARTER plan (₹3,599 offer price).",
+      "status": "New",
+      "notes": "",
+      "createdAt": "2026-12-23T12:40:19.504Z",
+      "updatedAt": "2026-12-23T12:40:19.504Z"
+    },
+    {
+      "id": "enq-76acf2a8",
+      "customerId": "cust-10e01ac0",
+      "type": "plan",
+      "name": "murali nex",
+      "phone": "06200862199",
+      "email": "muralinex192@gmail.com",
+      "businessName": "Engineer",
+      "businessType": "",
+      "city": "Bokaro",
+      "selectedPlan": "GROWTH",
+      "selectedHardware": "",
+      "gstMode": "Both",
+      "purchaseUrl": "",
+      "message": "Payment received for order ord-4fe79a10 (demopay-8e8add0c). Awaiting admin confirmation.",
+      "status": "Converted",
+      "notes": "Payment demopay-8e8add0c received for ₹5999. Confirm in Payment Requests and create customer login. Confirmed. Customer login \"shop862198\" created.",
+      "createdAt": "2026-12-23T12:31:25.318Z",
+      "updatedAt": "2026-12-23T12:47:04.560Z"
+    },
     {
       "id": "enq-bf710641",
       "customerId": "cust-10e01ac0",
@@ -418,6 +458,28 @@
     }
   ],
   "orders": [
+    {
+      "id": "ord-4fe79a10",
+      "planId": "plan-growth",
+      "planName": "GROWTH",
+      "amount": 599900,
+      "currency": "INR",
+      "status": "paid",
+      "approvalStatus": "approved",
+      "approvedAt": "2026-12-23T12:47:04.560Z",
+      "loginUsername": "shop862198",
+      "purchaseUrl": "https://permium-billing-software.vercel.app/",
+      "razorpayOrderId": "",
+      "razorpayPaymentId": "demopay-8e8add0c",
+      "customerName": "murali nex",
+      "phone": "06200862199",
+      "email": "muralinex192@gmail.com",
+      "businessName": "Engineer",
+      "city": "Bokaro",
+      "notes": "",
+      "createdAt": "2026-12-23T12:31:25.271Z",
+      "updatedAt": "2026-12-23T12:47:04.560Z"
+    },
     {
       "id": "ord-7d86d626",
       "planId": "plan-growth",
@@ -584,6 +646,17 @@
       "active": true,
       "createdAt": "2026-12-22T06:55:01.961Z",
       "updatedAt": "2026-12-22T06:55:01.961Z"
+    },
+    {
+      "id": "acct-83be23e3",
+      "customerId": "cust-10e01ac0",
+      "orderId": "ord-4fe79a10",
+      "username": "shop862198",
+      "salt": "0f0c4415d432c6b37c486986f180ce8f",
+      "hash": "584a5b2cbaf7a66601f471b01f8d1a6c1d0e7322e386d31d23a17d12e40cf1b869d995b23a2c4ebafcc7c582a55ca7f739e8d622047468afed2671fa6a882cba",
+      "active": true,
+      "createdAt": "2026-12-23T12:47:04.560Z",
+      "updatedAt": "2026-12-23T12:47:04.560Z"
     }
   ]
 }

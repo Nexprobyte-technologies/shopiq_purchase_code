@@ -1,70 +1,17 @@
 import {
   CheckCircle2,
-  CreditCard,
   Loader2,
-  Lock,
+  MessageCircle,
+  Send,
   ShieldCheck,
   X,
 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  buildWhatsAppLink,
   formatINR,
-  type CreateOrderResponse,
   type PricingPlan,
-  type VerifyPaymentResponse,
 } from '../types/shopiq.ts';
-
-interface RazorpaySuccessResponse {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-}
-
-interface RazorpayFailureResponse {
-  error?: { description?: string };
-}
-
-interface RazorpayInstance {
-  open: () => void;
-  on: (
-    event: string,
-    handler: (response: RazorpayFailureResponse & RazorpaySuccessResponse) => void
-  ) => void;
-}
-
-type RazorpayConstructor = new (options: Record<string, unknown>) => RazorpayInstance;
-
-declare global {
-  interface Window {
-    Razorpay?: RazorpayConstructor;
-  }
-}
-
-function loadRazorpayScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (typeof window !== 'undefined' && window.Razorpay) {
-      resolve();
-      return;
-    }
-    const existing = document.querySelector<HTMLScriptElement>(
-      'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
-    );
-    if (existing) {
-      existing.addEventListener('load', () => resolve());
-      existing.addEventListener('error', () =>
-        reject(new Error('Could not load Razorpay checkout. Please check your connection.'))
-      );
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () =>
-      reject(new Error('Could not load Razorpay checkout. Please check your connection.'));
-    document.body.appendChild(script);
-  });
-}
 
 interface CheckoutModalProps {
   plan: PricingPlan;
@@ -82,8 +29,10 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState<VerifyPaymentResponse | null>(null);
-  const [testMode, setTestMode] = useState(false);
+  const [success, setSuccess] = useState<{
+    enquiryId: string;
+    whatsappUrl: string;
+  } | null>(null);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -100,20 +49,7 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
     };
   }, [onClose, submitting]);
 
-  const verifyPayment = async (payload: Record<string, unknown>) => {
-    const response = await fetch('/api/payments/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = (await response.json()) as VerifyPaymentResponse & { error?: string };
-    if (!response.ok || !data.success) {
-      throw new Error(data.error || 'Payment verification failed. Please contact support.');
-    }
-    setSuccess(data);
-  };
-
-  const handlePay = async (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setError('');
 
@@ -126,101 +62,76 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
       setError('Please enter a valid 10-digit phone or WhatsApp number.');
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError('Please enter a valid email address for your payment receipt.');
+    if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
       return;
     }
 
     setSubmitting(true);
+    const whatsappWindow = window.open('', '_blank');
+
     try {
-      const orderResponse = await fetch('/api/payments/create-order', {
+      const message = [
+        `New Buy Now request for the ${plan.name} plan (${formatINR(plan.offerPrice)} offer price).`,
+        notes.trim() ? `Notes: ${notes.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      const response = await fetch('/api/enquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          planId: plan.id,
-          customer: {
-            name: name.trim(),
-            phone: digits,
-            email: email.trim(),
-            businessName: businessName.trim(),
-            city: city.trim(),
-            notes: notes.trim(),
-          },
+          type: 'plan',
+          name: name.trim(),
+          phone: digits,
+          email: email.trim(),
+          businessName: businessName.trim(),
+          businessType: '',
+          city: city.trim(),
+          selectedPlan: plan.name,
+          selectedHardware: '',
+          gstMode: 'Both',
+          message,
         }),
       });
-      const order = (await orderResponse.json()) as CreateOrderResponse & { error?: string };
-      if (!orderResponse.ok) {
-        throw new Error(order.error || 'Unable to start payment. Please try again.');
+
+      const data = (await response.json()) as {
+        error?: string;
+        enquiryId?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not submit your request. Please try again.');
       }
 
-      if (order.demo) {
-        await verifyPayment({ orderId: order.orderId });
-        return;
+      const enquiryId = data.enquiryId || '';
+      const waLines = [
+        `Hello ShopiQ Team, I would like to buy the ${plan.name} plan.`,
+        `Plan: ${plan.name} — ${formatINR(plan.offerPrice)}`,
+        `Name: ${name.trim()}`,
+        `Phone: ${digits}`,
+        email.trim() ? `Email: ${email.trim()}` : '',
+        businessName.trim() ? `Business: ${businessName.trim()}` : '',
+        city.trim() ? `City: ${city.trim()}` : '',
+        notes.trim() ? `Notes: ${notes.trim()}` : '',
+        enquiryId ? `Reference ID: ${enquiryId}` : '',
+      ].filter(Boolean);
+      const whatsappUrl = buildWhatsAppLink(waLines.join('\n'));
+
+      setSuccess({ enquiryId, whatsappUrl });
+
+      if (whatsappWindow) {
+        whatsappWindow.location.href = whatsappUrl;
+      } else {
+        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
       }
-
-      setTestMode(order.keyId.startsWith('rzp_test_'));
-      await loadRazorpayScript();
-      if (!window.Razorpay) {
-        throw new Error('Razorpay checkout failed to load. Please try again.');
-      }
-
-      const razorpay = new window.Razorpay({
-        key: order.keyId,
-        amount: order.amount,
-        currency: order.currency,
-        name: 'ShopiQ Billing Software',
-        description: `${plan.name} Bundle — ${formatINR(plan.offerPrice)}`,
-        order_id: order.razorpayOrderId,
-        prefill: {
-          name: name.trim(),
-          email: email.trim(),
-          contact: digits,
-        },
-        notes: {
-          plan: plan.name,
-          businessName: businessName.trim(),
-        },
-        theme: { color: '#7B2CFF' },
-        handler: (response: RazorpaySuccessResponse) => {
-          void (async () => {
-            try {
-              await verifyPayment({
-                orderId: order.orderId,
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-              });
-            } catch (err) {
-              setError(
-                err instanceof Error
-                  ? err.message
-                  : 'Payment verification failed. Please contact support.'
-              );
-              setSubmitting(false);
-            }
-          })();
-        },
-        modal: {
-          ondismiss: () => {
-            setSubmitting(false);
-            setError('Payment was cancelled. You can try again whenever you are ready.');
-          },
-        },
-      });
-
-      razorpay.on('payment.failed', (response) => {
-        setError(
-          response.error?.description ||
-            'Payment failed. Please try again or use a different payment method.'
-        );
-        setSubmitting(false);
-      });
-
-      razorpay.open();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to start payment. Please try again.'
-      );
+      if (whatsappWindow) {
+        whatsappWindow.close();
+      }
+      setError(err instanceof Error ? err.message : 'Unable to send your request.');
+    } finally {
       setSubmitting(false);
     }
   };
@@ -232,7 +143,7 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#070A2E]/70 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
-      aria-label={`Checkout for ${plan.name} plan`}
+      aria-label={`Buy ${plan.name} plan`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !submitting) {
           onClose();
@@ -244,7 +155,7 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
           type="button"
           onClick={onClose}
           disabled={submitting}
-          aria-label="Close checkout"
+          aria-label="Close request form"
           className="absolute right-4 top-4 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition-colors hover:bg-white/25 disabled:opacity-50"
         >
           <X className="h-4 w-4" />
@@ -256,59 +167,62 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
               <CheckCircle2 className="h-9 w-9 text-emerald-600" />
             </div>
             <h3 className="mt-5 font-display text-2xl font-bold text-[#070A2E]">
-              Payment Received!
+              Request Sent!
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-[#070A2E]/70">
-              Thank you for purchasing the <strong>{plan.name}</strong> bundle. Your request
-              has been sent to the admin for confirmation. After approval, the admin will
-              create your login username and password.
+              Thank you for choosing the <strong>{plan.name}</strong> bundle. Your details
+              have been sent to the admin panel and your WhatsApp chat has been opened. After
+              approval, the admin will create your login username and password.
             </p>
-            <div className="mx-auto mt-5 max-w-xs rounded-2xl border border-[#070A2E]/10 bg-[#F6F4FF] px-4 py-3 text-left text-xs text-[#070A2E]/75">
-              <p>
-                <span className="font-semibold text-[#070A2E]">Order ID:</span> {success.orderId}
-              </p>
-              <p className="mt-1">
-                <span className="font-semibold text-[#070A2E]">Payment ID:</span>{' '}
-                {success.paymentId}
-              </p>
-              <p className="mt-1">
-                <span className="font-semibold text-[#070A2E]">Status:</span> Pending admin
-                confirmation
-              </p>
-            </div>
+            {success.enquiryId && (
+              <div className="mx-auto mt-5 max-w-xs rounded-2xl border border-[#070A2E]/10 bg-[#F6F4FF] px-4 py-3 text-left text-xs text-[#070A2E]/75">
+                <p>
+                  <span className="font-semibold text-[#070A2E]">Reference ID:</span>{' '}
+                  {success.enquiryId}
+                </p>
+                <p className="mt-1">
+                  <span className="font-semibold text-[#070A2E]">Status:</span> Pending admin
+                  approval
+                </p>
+              </div>
+            )}
             <p className="mt-5 rounded-xl border border-[#0090FF]/20 bg-[#0090FF]/5 px-4 py-3 text-xs leading-relaxed text-[#070A2E]/75">
-              Once the admin confirms your payment, sign in with the username and password
+              Once the admin approves your request, sign in with the username and password
               provided by the admin to access your purchase.
             </p>
             <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+              <a
+                href={success.whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#25D366]/25 transition-transform hover:scale-[1.01]"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>Continue on WhatsApp</span>
+              </a>
               <button
                 type="button"
                 onClick={onOpenCustomerLogin}
                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl shopiq-gradient-bg px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#0090FF]/25 transition-transform hover:scale-[1.01]"
               >
-                Go to Customer Login
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex flex-1 items-center justify-center rounded-xl border border-[#070A2E]/15 px-5 py-3 text-sm font-semibold text-[#070A2E] transition-colors hover:bg-[#F6F4FF]"
-              >
-                Close
+                Customer Login
               </button>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="mt-3 inline-flex w-full items-center justify-center rounded-xl border border-[#070A2E]/15 px-5 py-3 text-sm font-semibold text-[#070A2E] transition-colors hover:bg-[#F6F4FF]"
+            >
+              Close
+            </button>
           </div>
         ) : (
           <>
             <div className="shopiq-hero-mesh rounded-t-3xl px-6 pb-6 pt-7 text-white sm:px-8">
               <div className="flex items-center gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-[#00C6FF]">
-                  Secure Checkout
+                  WhatsApp Order Request
                 </p>
-                {testMode && (
-                  <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-300">
-                    Razorpay Test Mode
-                  </span>
-                )}
               </div>
               <h3 className="mt-1 font-display text-2xl font-bold">
                 Buy {plan.name} Bundle
@@ -335,7 +249,7 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
               </div>
             </div>
 
-            <form onSubmit={handlePay} className="space-y-4 px-6 py-6 sm:px-8" noValidate>
+            <form onSubmit={handleSubmit} className="space-y-4 px-6 py-6 sm:px-8" noValidate>
               {error && (
                 <div
                   role="alert"
@@ -388,15 +302,14 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
                   htmlFor="checkout-email"
                   className="block text-xs font-semibold text-[#070A2E]"
                 >
-                  Email Address <span className="text-red-500">*</span>
+                  Email Address
                 </label>
                 <input
                   id="checkout-email"
                   type="email"
-                  required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder="Optional email"
                   className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm text-[#070A2E] placeholder:text-[#070A2E]/40 focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
                 />
               </div>
@@ -462,22 +375,22 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Processing Payment...</span>
+                    <span>Sending Request...</span>
                   </>
                 ) : (
                   <>
-                    <CreditCard className="h-4 w-4" />
-                    <span>Pay {formatINR(plan.offerPrice)} Securely</span>
+                    <Send className="h-4 w-4" />
+                    <span>Send Request &amp; Continue on WhatsApp</span>
                   </>
                 )}
               </button>
 
               <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] font-medium text-[#070A2E]/55">
                 <span className="inline-flex items-center gap-1">
-                  <Lock className="h-3 w-3" /> 256-bit SSL encrypted
+                  <MessageCircle className="h-3 w-3" /> Opens WhatsApp with your details
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <ShieldCheck className="h-3 w-3" /> UPI, Cards, Netbanking &amp; Wallets
+                  <ShieldCheck className="h-3 w-3" /> Admin approves &amp; creates your login
                 </span>
               </div>
             </form>

@@ -166,20 +166,41 @@ function toPublicAccount(account: CustomerAccountRecord): CustomerAccountPublic 
   };
 }
 
+function findPlanForEnquiry(
+  db: ReturnType<typeof loadDatabase>,
+  enquiry: { selectedPlan: string }
+): PricingPlan | null {
+  const wanted = enquiry.selectedPlan.trim().toLowerCase();
+  if (!wanted) return null;
+  return (
+    db.plans.find(
+      (p) =>
+        p.name.trim().toLowerCase() === wanted ||
+        p.code.trim().toLowerCase() === wanted ||
+        p.id.trim().toLowerCase() === wanted
+    ) ?? null
+  );
+}
+
 function buildCustomerSession(account: CustomerAccountRecord): CustomerPortalSession {
   const db = loadDatabase();
   const customer = db.customers.find((c) => c.id === account.customerId);
   const order = db.orders.find((o) => o.id === account.orderId) ?? null;
-  const plan = order ? db.plans.find((p) => p.id === order.planId) ?? null : null;
+  const enquiry = order ? null : db.enquiries.find((e) => e.id === account.orderId) ?? null;
+  const plan = order
+    ? db.plans.find((p) => p.id === order.planId) ?? null
+    : enquiry
+      ? findPlanForEnquiry(db, enquiry)
+      : null;
   return {
     account: {
       id: account.id,
       username: account.username,
-      name: customer?.name ?? order?.customerName ?? '',
-      phone: customer?.phone ?? order?.phone ?? '',
-      email: customer?.email ?? order?.email ?? '',
-      businessName: customer?.businessName ?? order?.businessName ?? '',
-      city: customer?.city ?? order?.city ?? '',
+      name: customer?.name ?? order?.customerName ?? enquiry?.name ?? '',
+      phone: customer?.phone ?? order?.phone ?? enquiry?.phone ?? '',
+      email: customer?.email ?? order?.email ?? enquiry?.email ?? '',
+      businessName: customer?.businessName ?? order?.businessName ?? enquiry?.businessName ?? '',
+      city: customer?.city ?? order?.city ?? enquiry?.city ?? '',
     },
     order: order
       ? {
@@ -193,7 +214,19 @@ function buildCustomerSession(account: CustomerAccountRecord): CustomerPortalSes
           purchaseUrl: order.purchaseUrl ?? '',
           createdAt: order.createdAt,
         }
-      : null,
+      : enquiry
+        ? {
+            id: enquiry.id,
+            planId: plan?.id ?? '',
+            planName: enquiry.selectedPlan || plan?.name || 'ShopiQ Bundle',
+            amount: plan ? plan.offerPrice * 100 : 0,
+            currency: 'INR',
+            paymentId: '',
+            approvalStatus: 'approved',
+            purchaseUrl: enquiry.purchaseUrl ?? '',
+            createdAt: enquiry.createdAt,
+          }
+        : null,
     plan,
   };
 }
@@ -911,6 +944,101 @@ async function startServer() {
     }
   });
 
+  app.patch('/api/admin/enquiries/:id/approve', requireAdmin, (req, res) => {
+    const id = cleanText(req.params.id, 60);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const username = cleanText(body.username, 40).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const purchaseUrl = cleanText(body.purchaseUrl, 300);
+
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+      res.status(400).json({
+        error:
+          'Username must be 3-32 characters using letters, numbers, dots, underscores, or hyphens.',
+      });
+      return;
+    }
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Password must be between 6 and 128 characters.' });
+      return;
+    }
+    if (purchaseUrl) {
+      try {
+        const parsedUrl = new URL(purchaseUrl);
+        if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+          throw new Error('Invalid protocol');
+        }
+      } catch {
+        res.status(400).json({
+          error: 'Purchase website link must be a valid http:// or https:// URL.',
+        });
+        return;
+      }
+    }
+
+    try {
+      const db = loadDatabase();
+      const enquiry = db.enquiries.find((e) => e.id === id);
+      if (!enquiry) {
+        res.status(404).json({ error: 'Enquiry not found.' });
+        return;
+      }
+      if (db.accounts.some((a) => a.orderId === enquiry.id)) {
+        res.status(409).json({ error: 'A customer login already exists for this request.' });
+        return;
+      }
+      if (db.accounts.some((a) => a.username === username)) {
+        res.status(409).json({ error: 'That username is already taken. Choose another.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const enquiryPhone = enquiry.phone.replace(/\D/g, '').slice(-10);
+      let customer =
+        db.customers.find((c) => c.id === enquiry.customerId) ??
+        db.customers.find((c) => c.phone.replace(/\D/g, '').slice(-10) === enquiryPhone);
+      if (!customer) {
+        customer = {
+          id: createId('cust'),
+          name: enquiry.name,
+          phone: enquiry.phone,
+          email: enquiry.email,
+          businessName: enquiry.businessName,
+          businessType: enquiry.businessType,
+          city: enquiry.city,
+          createdAt: now,
+          updatedAt: now,
+        };
+        db.customers.push(customer);
+      }
+
+      const { salt, hash } = hashPassword(password);
+      const account: CustomerAccountRecord = {
+        id: createId('acct'),
+        customerId: customer.id,
+        orderId: enquiry.id,
+        username,
+        salt,
+        hash,
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.accounts.push(account);
+
+      enquiry.purchaseUrl = purchaseUrl;
+      enquiry.status = 'Converted';
+      enquiry.notes = `${enquiry.notes ? `${enquiry.notes} ` : ''}Approved. Customer login "${username}" created.`.trim();
+      enquiry.updatedAt = now;
+
+      saveDatabase(db);
+      res.json({ enquiry, account: toPublicAccount(account) });
+    } catch (error) {
+      console.error('Failed to approve enquiry:', error);
+      res.status(500).json({ error: 'Could not approve request and create login.' });
+    }
+  });
+
   app.delete('/api/admin/enquiries/:id', requireAdmin, (req, res) => {
     const id = cleanText(req.params.id, 60);
     try {
@@ -921,6 +1049,7 @@ async function startServer() {
         return;
       }
       db.enquiries.splice(index, 1);
+      db.accounts = db.accounts.filter((a) => a.orderId !== id);
       saveDatabase(db);
       res.json({ success: true });
     } catch (error) {

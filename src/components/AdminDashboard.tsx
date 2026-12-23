@@ -218,6 +218,13 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
 
   // Enquiry edit state
   const [editingEnquiryId, setEditingEnquiryId] = useState<string | null>(null);
+  const [approvingEnquiryId, setApprovingEnquiryId] = useState<string | null>(null);
+  const [approvalDraft, setApprovalDraft] = useState<{
+    username: string;
+    password: string;
+    purchaseUrl: string;
+  } | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
   const [enquiryDraft, setEnquiryDraft] = useState<{
     name: string;
     phone: string;
@@ -541,6 +548,56 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
     }
   };
 
+  const startApproveEnquiry = (enq: EnquiryRecord) => {
+    setApprovingEnquiryId(enq.id);
+    setEditingEnquiryId(null);
+    setEnquiryDraft(null);
+    const digits = enq.phone.replace(/\D/g, '');
+    const base = `shop${digits.slice(-6) || 'user'}`;
+    const taken = new Set((dashboard?.accounts ?? []).map((a) => a.username));
+    let suggestion = base;
+    let suffix = 2;
+    while (taken.has(suggestion)) {
+      suggestion = `${base}${suffix}`;
+      suffix += 1;
+    }
+    setApprovalDraft({
+      username: suggestion,
+      password: '',
+      purchaseUrl: enq.purchaseUrl || PAYMENT_SUCCESS_URL,
+    });
+  };
+
+  const handleApproveEnquiry = async (id: string) => {
+    if (!approvalDraft) return;
+    setApprovalBusy(true);
+    try {
+      const res = await adminFetch(`/api/admin/enquiries/${id}/approve`, {
+        method: 'PATCH',
+        body: JSON.stringify(approvalDraft),
+      });
+      const data = (await res.json()) as {
+        account?: { username: string };
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not approve request and create login.');
+      }
+      const username = data.account?.username ?? approvalDraft.username;
+      setApprovingEnquiryId(null);
+      setApprovalDraft(null);
+      await loadDashboard();
+      showNotice('ok', `Request approved. Customer login "${username}" created.`);
+    } catch (err) {
+      showNotice(
+        'err',
+        err instanceof Error ? err.message : 'Could not approve request and create login.'
+      );
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
+
   const startEditEnquiry = (enq: EnquiryRecord) => {
     setEditingEnquiryId(enq.id);
     setEnquiryDraft({
@@ -653,12 +710,24 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
     }
   };
 
-  const getOrderCred = (order: PaymentOrderRecord) =>
-    orderCreds[order.id] ?? {
-      username: order.loginUsername || `shop${order.phone.replace(/\D/g, '').slice(-6)}`,
+  const getOrderCred = (order: PaymentOrderRecord) => {
+    const existing = orderCreds[order.id];
+    if (existing) return existing;
+    const digits = order.phone.replace(/\D/g, '');
+    const base = `shop${digits.slice(-6) || 'user'}`;
+    const taken = new Set((dashboard?.accounts ?? []).map((a) => a.username));
+    let suggestion = base;
+    let suffix = 2;
+    while (taken.has(suggestion)) {
+      suggestion = `${base}${suffix}`;
+      suffix += 1;
+    }
+    return {
+      username: order.loginUsername || suggestion,
       password: '',
       purchaseUrl: order.purchaseUrl || PAYMENT_SUCCESS_URL,
     };
+  };
 
   const updateOrderCred = (
     order: PaymentOrderRecord,
@@ -1362,7 +1431,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
         {feedback && (
           <div
             role="status"
-            className={`mt-5 rounded-2xl px-4 py-3 text-sm font-medium shadow-sm ${
+            className={`fixed left-1/2 top-20 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl px-4 py-3 text-sm font-medium shadow-lg ${
               feedback.type === 'ok'
                 ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
                 : 'border border-red-200 bg-red-50 text-red-700'
@@ -2572,6 +2641,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
                 <div className="space-y-4">
                   {pagedEnquiries.items.map((enq) => {
                   const currentNotes = notesDraft[enq.id] ?? enq.notes;
+                  const linkedAccount = dashboard.accounts.find((a) => a.orderId === enq.id);
                   const inputClass =
                     'mt-1 w-full rounded-lg border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3 py-2 text-xs focus:border-[#0090FF] focus:bg-white focus:outline-none';
                   return (
@@ -2900,6 +2970,21 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
                                 <MessageCircle className="h-3.5 w-3.5 text-[#25D366]" />
                                 <span>WhatsApp</span>
                               </a>
+                              {linkedAccount ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                                  <KeyRound className="h-3.5 w-3.5" />
+                                  <span>Login: {linkedAccount.username}</span>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => startApproveEnquiry(enq)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                                >
+                                  <CheckCircle2 className="h-3.5 w-3.5" />
+                                  <span>Approve &amp; Create Login</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => startEditEnquiry(enq)}
@@ -2918,6 +3003,110 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
                               </button>
                             </div>
                           </div>
+
+                          {approvingEnquiryId === enq.id && approvalDraft && (
+                            <div className="mt-4 space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h4 className="font-display text-sm font-bold text-[#070A2E]">
+                                  Approve Request &amp; Create Customer Login
+                                </h4>
+                                <span className="text-[11px] text-[#070A2E]/50">
+                                  Plan: {enq.selectedPlan}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label
+                                    htmlFor={`approve-user-${enq.id}`}
+                                    className="block text-xs font-semibold text-[#070A2E]"
+                                  >
+                                    Customer Login Username
+                                  </label>
+                                  <input
+                                    id={`approve-user-${enq.id}`}
+                                    type="text"
+                                    value={approvalDraft.username}
+                                    onChange={(e) =>
+                                      setApprovalDraft({
+                                        ...approvalDraft,
+                                        username: e.target.value,
+                                      })
+                                    }
+                                    placeholder="e.g., shop123456"
+                                    className="mt-1 w-full rounded-lg border border-[#070A2E]/15 bg-white px-3 py-2 text-sm focus:border-[#0090FF] focus:outline-none"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`approve-pass-${enq.id}`}
+                                    className="block text-xs font-semibold text-[#070A2E]"
+                                  >
+                                    Customer Login Password
+                                  </label>
+                                  <input
+                                    id={`approve-pass-${enq.id}`}
+                                    type="text"
+                                    value={approvalDraft.password}
+                                    onChange={(e) =>
+                                      setApprovalDraft({
+                                        ...approvalDraft,
+                                        password: e.target.value,
+                                      })
+                                    }
+                                    placeholder="Min 6 characters"
+                                    className="mt-1 w-full rounded-lg border border-[#070A2E]/15 bg-white px-3 py-2 text-sm focus:border-[#0090FF] focus:outline-none"
+                                  />
+                                </div>
+                              </div>
+                              <div>
+                                <label
+                                  htmlFor={`approve-link-${enq.id}`}
+                                  className="block text-xs font-semibold text-[#070A2E]"
+                                >
+                                  Purchase Website Link (opens for customer in their portal)
+                                </label>
+                                <input
+                                  id={`approve-link-${enq.id}`}
+                                  type="url"
+                                  value={approvalDraft.purchaseUrl}
+                                  onChange={(e) =>
+                                    setApprovalDraft({
+                                      ...approvalDraft,
+                                      purchaseUrl: e.target.value,
+                                    })
+                                  }
+                                  placeholder="https://your-purchase-website.com/"
+                                  className="mt-1 w-full rounded-lg border border-[#070A2E]/15 bg-white px-3 py-2 text-sm focus:border-[#0090FF] focus:outline-none"
+                                />
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  disabled={approvalBusy}
+                                  onClick={() => void handleApproveEnquiry(enq.id)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg shopiq-gradient-bg px-4 py-2 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25 disabled:opacity-60"
+                                >
+                                  {approvalBusy ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>Approve &amp; Create Login</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={approvalBusy}
+                                  onClick={() => {
+                                    setApprovingEnquiryId(null);
+                                    setApprovalDraft(null);
+                                  }}
+                                  className="rounded-lg border border-[#070A2E]/15 bg-white px-4 py-2 text-xs font-semibold text-[#070A2E] hover:bg-[#F6F4FF]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
                           <div className="mt-4 flex flex-col gap-2 border-t border-[#070A2E]/8 pt-3 sm:flex-row sm:items-center">
                             <input
