@@ -200,9 +200,34 @@ export interface HeroContent {
   imageUrl: string;
 }
 
+export interface LogoContent {
+  brandLead: string;
+  brandHighlight: string;
+  tagline: string;
+  imageUrl: string;
+}
+
+export interface NavbarLink {
+  label: string;
+  href: string;
+}
+
+export interface NavbarContent {
+  offerBarText: string;
+  offerBarPrice: string;
+  offerBarLinkLabel: string;
+  offerBarLinkHref: string;
+  navLinks: NavbarLink[];
+  contactLabel: string;
+  customerLoginLabel: string;
+  demoButtonLabel: string;
+}
+
 export interface CatalogResponse {
   company: CompanyInfo;
   hero: HeroContent;
+  navbar: NavbarContent;
+  logo: LogoContent;
   plans: PricingPlan[];
   hardware: HardwareProduct[];
   faqs: FaqItem[];
@@ -235,6 +260,8 @@ export interface AdminDashboardData {
   orders: PaymentOrderRecord[];
   accounts: CustomerAccountPublic[];
   hero: HeroContent;
+  navbar: NavbarContent;
+  logo: LogoContent;
 }
 
 export const LIVE_DEMO_URL = 'https://beamish-mandazi-8a32a0.netlify.app/';
@@ -256,6 +283,31 @@ export const DEFAULT_HERO_CONTENT: HeroContent = {
     'Up to 3-Year Free Support',
   ],
   imageUrl: '/src/assets/images/shopiq_hero_dashboard.jpg',
+};
+
+export const DEFAULT_LOGO_CONTENT: LogoContent = {
+  brandLead: 'Shop',
+  brandHighlight: 'iQ',
+  tagline: 'Billing Software',
+  imageUrl: '',
+};
+
+export const DEFAULT_NAVBAR_CONTENT: NavbarContent = {
+  offerBarText:
+    'Limited-Period Offer: Complete Billing Software + Hardware Bundles starting at',
+  offerBarPrice: '₹3,599',
+  offerBarLinkLabel: 'View Plans',
+  offerBarLinkHref: '#pricing',
+  navLinks: [
+    { label: 'Features', href: '#features' },
+    { label: 'Pricing', href: '#pricing' },
+    { label: 'Hardware', href: '#hardware' },
+    { label: 'Businesses', href: '#businesses' },
+    { label: 'FAQ', href: '#faq' },
+  ],
+  contactLabel: 'Contact',
+  customerLoginLabel: 'Customer Login',
+  demoButtonLabel: 'Request Free Demo',
 };
 
 export const COMPANY_INFO: CompanyInfo = {

@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Menu,
   MessageCircle,
   Package,
   Pencil,
@@ -50,6 +51,8 @@ import {
   type FaqItem,
   type HardwareProduct,
   type HeroContent,
+  type LogoContent,
+  type NavbarContent,
   type PaymentOrderRecord,
   type PricingPlan,
 } from '../types/shopiq.ts';
@@ -58,9 +61,18 @@ import { ShopiQLogo } from './ShopiQLogo.tsx';
 interface AdminDashboardProps {
   onBack: () => void;
   onCatalogUpdated: () => Promise<void>;
+  logo?: LogoContent;
 }
 
-type AdminTab = 'orders' | 'hero' | 'enquiries' | 'customers' | 'plans' | 'hardware' | 'faqs';
+type AdminTab =
+  | 'orders'
+  | 'hero'
+  | 'branding'
+  | 'enquiries'
+  | 'customers'
+  | 'plans'
+  | 'hardware'
+  | 'faqs';
 
 type ListKey = 'orders' | 'enquiries' | 'customers' | 'plans' | 'hardware' | 'faqs';
 
@@ -176,7 +188,7 @@ function getStatusClass(status: EnquiryStatus): string {
   }
 }
 
-export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps) {
+export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboardProps) {
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   // Session token lives strictly in React state memory
   const [token, setToken] = useState<string | null>(null);
@@ -279,6 +291,14 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
   } | null>(null);
   const [heroSaving, setHeroSaving] = useState(false);
   const [heroUploading, setHeroUploading] = useState(false);
+
+  // Navbar & logo branding edit state
+  const [brandDraft, setBrandDraft] = useState<{
+    logo: LogoContent;
+    navbar: NavbarContent;
+  } | null>(null);
+  const [brandSaving, setBrandSaving] = useState(false);
+  const [logoUploading, setLogoUploading] = useState(false);
 
   // Plan edit state
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
@@ -388,6 +408,18 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
       });
     }
   }, [dashboard, heroDraft]);
+
+  useEffect(() => {
+    if (dashboard && !brandDraft) {
+      setBrandDraft({
+        logo: { ...dashboard.logo },
+        navbar: {
+          ...dashboard.navbar,
+          navLinks: dashboard.navbar.navLinks.map((link) => ({ ...link })),
+        },
+      });
+    }
+  }, [dashboard, brandDraft]);
 
   const showNotice = (type: 'ok' | 'err', text: string) => {
     setFeedback({ type, text });
@@ -816,6 +848,91 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
     }
   };
 
+  const handleSaveBranding = async () => {
+    if (!brandDraft) return;
+    setBrandSaving(true);
+    try {
+      const res = await adminFetch('/api/admin/branding', {
+        method: 'PUT',
+        body: JSON.stringify({
+          logo: brandDraft.logo,
+          navbar: {
+            ...brandDraft.navbar,
+            navLinks: brandDraft.navbar.navLinks
+              .map((link) => ({ label: link.label.trim(), href: link.href.trim() }))
+              .filter((link) => link.label.length > 0 && link.href.length > 0),
+          },
+        }),
+      });
+      const data = (await res.json()) as {
+        logo?: LogoContent;
+        navbar?: NavbarContent;
+        error?: string;
+      };
+      if (!res.ok || !data.logo || !data.navbar) {
+        throw new Error(data.error || 'Could not save navbar and logo.');
+      }
+      const savedLogo = data.logo;
+      const savedNavbar = data.navbar;
+      setBrandDraft({
+        logo: { ...savedLogo },
+        navbar: {
+          ...savedNavbar,
+          navLinks: savedNavbar.navLinks.map((link) => ({ ...link })),
+        },
+      });
+      await Promise.all([loadDashboard(), onCatalogUpdated()]);
+      showNotice('ok', 'Navbar and logo content updated and synced to the website.');
+    } catch (err) {
+      showNotice(
+        'err',
+        err instanceof Error ? err.message : 'Could not save navbar and logo.'
+      );
+    } finally {
+      setBrandSaving(false);
+    }
+  };
+
+  const handleLogoImageUpload = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showNotice('err', 'Please choose a PNG, JPG, WEBP, or GIF image file.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      showNotice('err', 'Image must be 5 MB or smaller.');
+      return;
+    }
+    setLogoUploading(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Could not read the selected image.'));
+        reader.readAsDataURL(file);
+      });
+      const res = await adminFetch('/api/admin/logo/image', {
+        method: 'POST',
+        body: JSON.stringify({ dataUrl }),
+      });
+      const data = (await res.json()) as { imageUrl?: string; error?: string };
+      if (!res.ok || !data.imageUrl) {
+        throw new Error(data.error || 'Could not upload the logo image.');
+      }
+      const uploadedUrl = data.imageUrl;
+      setBrandDraft((prev) =>
+        prev ? { ...prev, logo: { ...prev.logo, imageUrl: uploadedUrl } } : prev
+      );
+      showNotice('ok', 'Logo image uploaded. Click Save Changes to publish it.');
+    } catch (err) {
+      showNotice('err', err instanceof Error ? err.message : 'Could not upload the logo image.');
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
   const startEditPlan = (plan: PricingPlan) => {
     setEditingPlanId(plan.id);
     setPlanDraft({
@@ -966,7 +1083,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
 
         <header className="relative z-10 px-4 py-5 sm:px-6 lg:px-8">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-            <ShopiQLogo variant="light" size="md" showTagline />
+            <ShopiQLogo variant="light" size="md" showTagline content={logo} />
             <button
               type="button"
               onClick={onBack}
@@ -1150,7 +1267,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#070A2E]/95 text-white shadow-lg shadow-[#070A2E]/15 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <ShopiQLogo variant="light" size="sm" />
+            <ShopiQLogo variant="light" size="sm" content={dashboard?.logo ?? logo} />
             <span className="hidden h-5 w-px bg-white/15 sm:block" />
             <span className="hidden items-center gap-1.5 rounded-full border border-[#00C6FF]/25 bg-[#00C6FF]/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#00C6FF] sm:inline-flex">
               <Sparkles className="h-3 w-3" />
@@ -1349,6 +1466,7 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                     badge: dashboard?.stats.pendingOrders,
                   },
                   { id: 'hero', label: 'Hero Section', icon: ImageIcon },
+                  { id: 'branding', label: 'Navbar & Logo', icon: Menu },
                   {
                     id: 'enquiries',
                     label: 'Enquiries',
@@ -1653,6 +1771,461 @@ export function AdminDashboard({ onBack, onCatalogUpdated }: AdminDashboardProps
                         PNG, JPG, WEBP, or GIF up to 5 MB. Recommended 16:9 ratio
                         (2000 × 1125). Click Save Changes after uploading.
                       </p>
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* NAVBAR & LOGO BRANDING TAB */}
+            {tab === 'branding' && dashboard && (
+              <section className="rounded-3xl border border-[#070A2E]/8 bg-white p-6 shadow-sm sm:p-7">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-[#070A2E]">
+                      Navbar &amp; Logo Content
+                    </h2>
+                    <p className="mt-0.5 max-w-lg text-xs leading-relaxed text-[#070A2E]/60">
+                      Edit the website logo text, tagline, offer bar, navigation links, and
+                      header buttons. Saved changes appear on the website immediately.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={brandSaving || !brandDraft}
+                    onClick={() => void handleSaveBranding()}
+                    className="inline-flex items-center gap-1.5 rounded-xl shopiq-gradient-bg px-4 py-2.5 text-xs font-semibold text-white shadow-md shadow-[#0090FF]/25 transition-transform hover:scale-[1.02] disabled:opacity-60"
+                  >
+                    {brandSaving ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>Save Changes</span>
+                  </button>
+                </div>
+
+                {brandDraft && (
+                  <div className="mt-6 space-y-7">
+                    <div>
+                      <h3 className="font-display text-sm font-bold text-[#070A2E]">
+                        Logo Content
+                      </h3>
+                      <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div>
+                              <label
+                                htmlFor="logo-brand-lead"
+                                className="block text-xs font-semibold text-[#070A2E]"
+                              >
+                                Brand Name (First Part)
+                              </label>
+                              <input
+                                id="logo-brand-lead"
+                                type="text"
+                                value={brandDraft.logo.brandLead}
+                                onChange={(e) =>
+                                  setBrandDraft({
+                                    ...brandDraft,
+                                    logo: { ...brandDraft.logo, brandLead: e.target.value },
+                                  })
+                                }
+                                placeholder="Shop"
+                                className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                              />
+                            </div>
+                            <div>
+                              <label
+                                htmlFor="logo-brand-highlight"
+                                className="block text-xs font-semibold text-[#070A2E]"
+                              >
+                                Brand Name (Gradient Part)
+                              </label>
+                              <input
+                                id="logo-brand-highlight"
+                                type="text"
+                                value={brandDraft.logo.brandHighlight}
+                                onChange={(e) =>
+                                  setBrandDraft({
+                                    ...brandDraft,
+                                    logo: { ...brandDraft.logo, brandHighlight: e.target.value },
+                                  })
+                                }
+                                placeholder="iQ"
+                                className="mt-1.5 w-full rounded-xl border border-[#7B2CFF]/25 bg-[#7B2CFF]/5 px-3.5 py-2.5 text-sm focus:border-[#7B2CFF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7B2CFF]/20"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="logo-tagline"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Logo Tagline
+                            </label>
+                            <input
+                              id="logo-tagline"
+                              type="text"
+                              value={brandDraft.logo.tagline}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  logo: { ...brandDraft.logo, tagline: e.target.value },
+                                })
+                              }
+                              placeholder="Billing Software"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="logo-image-url"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Logo Image Path / URL (optional)
+                            </label>
+                            <input
+                              id="logo-image-url"
+                              type="text"
+                              value={brandDraft.logo.imageUrl}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  logo: { ...brandDraft.logo, imageUrl: e.target.value },
+                                })
+                              }
+                              placeholder="Leave empty to use the default icon"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="h-fit space-y-3 rounded-2xl border border-[#070A2E]/8 bg-[#F6F4FF]/60 p-4">
+                          <p className="text-xs font-semibold text-[#070A2E]">Logo Preview</p>
+                          <div className="flex min-h-[92px] items-center justify-center overflow-hidden rounded-xl border border-[#070A2E]/10 bg-[#070A2E] px-4 py-5 shadow-sm">
+                            <ShopiQLogo
+                              variant="light"
+                              size="md"
+                              showTagline
+                              content={brandDraft.logo}
+                            />
+                          </div>
+                          <label
+                            className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl shopiq-gradient-bg px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-[#0090FF]/25 transition-transform hover:scale-[1.01] ${
+                              logoUploading ? 'pointer-events-none opacity-60' : ''
+                            }`}
+                          >
+                            {logoUploading ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Upload className="h-3.5 w-3.5" />
+                            )}
+                            <span>{logoUploading ? 'Uploading...' : 'Upload Logo Image'}</span>
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              className="hidden"
+                              disabled={logoUploading}
+                              onChange={(e) => void handleLogoImageUpload(e)}
+                            />
+                          </label>
+                          {brandDraft.logo.imageUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  logo: { ...brandDraft.logo, imageUrl: '' },
+                                })
+                              }
+                              className="w-full rounded-xl border border-[#070A2E]/15 px-4 py-2 text-xs font-semibold text-[#070A2E] hover:bg-white"
+                            >
+                              Remove Image (Use Default Icon)
+                            </button>
+                          )}
+                          <p className="text-[11px] leading-relaxed text-[#070A2E]/55">
+                            PNG, JPG, WEBP, or GIF up to 5 MB. Click Save Changes after
+                            uploading.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="border-t border-[#070A2E]/8 pt-6">
+                      <h3 className="font-display text-sm font-bold text-[#070A2E]">
+                        Navbar Content
+                      </h3>
+
+                      <div className="mt-4 space-y-4">
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
+                          <div>
+                            <label
+                              htmlFor="navbar-offer-text"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Offer Bar Text
+                            </label>
+                            <input
+                              id="navbar-offer-text"
+                              type="text"
+                              value={brandDraft.navbar.offerBarText}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    offerBarText: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="Limited-Period Offer: Complete Billing Software..."
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="navbar-offer-price"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Offer Highlight Price
+                            </label>
+                            <input
+                              id="navbar-offer-price"
+                              type="text"
+                              value={brandDraft.navbar.offerBarPrice}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    offerBarPrice: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="₹3,599"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor="navbar-offer-link-label"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Offer Bar Link Label
+                            </label>
+                            <input
+                              id="navbar-offer-link-label"
+                              type="text"
+                              value={brandDraft.navbar.offerBarLinkLabel}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    offerBarLinkLabel: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="View Plans"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="navbar-offer-link-href"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Offer Bar Link URL / Anchor
+                            </label>
+                            <input
+                              id="navbar-offer-link-href"
+                              type="text"
+                              value={brandDraft.navbar.offerBarLinkHref}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    offerBarLinkHref: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="#pricing"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div>
+                            <label
+                              htmlFor="navbar-contact-label"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Mobile Menu Contact Label
+                            </label>
+                            <input
+                              id="navbar-contact-label"
+                              type="text"
+                              value={brandDraft.navbar.contactLabel}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    contactLabel: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="Contact"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="navbar-login-label"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Customer Login Button Label
+                            </label>
+                            <input
+                              id="navbar-login-label"
+                              type="text"
+                              value={brandDraft.navbar.customerLoginLabel}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    customerLoginLabel: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="Customer Login"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                          <div>
+                            <label
+                              htmlFor="navbar-demo-label"
+                              className="block text-xs font-semibold text-[#070A2E]"
+                            >
+                              Demo Button Label
+                            </label>
+                            <input
+                              id="navbar-demo-label"
+                              type="text"
+                              value={brandDraft.navbar.demoButtonLabel}
+                              onChange={(e) =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    demoButtonLabel: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="Request Free Demo"
+                              className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="block text-xs font-semibold text-[#070A2E]">
+                              Navigation Links
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setBrandDraft({
+                                  ...brandDraft,
+                                  navbar: {
+                                    ...brandDraft.navbar,
+                                    navLinks: [
+                                      ...brandDraft.navbar.navLinks,
+                                      { label: '', href: '' },
+                                    ].slice(0, 8),
+                                  },
+                                })
+                              }
+                              disabled={brandDraft.navbar.navLinks.length >= 8}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#070A2E]/15 px-2.5 py-1.5 text-xs font-semibold text-[#070A2E] hover:bg-[#F6F4FF] disabled:opacity-50"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              <span>Add Link</span>
+                            </button>
+                          </div>
+                          <div className="mt-2 space-y-2">
+                            {brandDraft.navbar.navLinks.map((link, index) => (
+                              <div
+                                key={index}
+                                className="grid grid-cols-1 gap-2 rounded-xl border border-[#070A2E]/8 bg-[#F6F4FF]/40 p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                              >
+                                <input
+                                  type="text"
+                                  value={link.label}
+                                  aria-label={`Navigation link ${index + 1} label`}
+                                  onChange={(e) => {
+                                    const next = brandDraft.navbar.navLinks.map((item, i) =>
+                                      i === index ? { ...item, label: e.target.value } : item
+                                    );
+                                    setBrandDraft({
+                                      ...brandDraft,
+                                      navbar: { ...brandDraft.navbar, navLinks: next },
+                                    });
+                                  }}
+                                  placeholder="Link label (e.g., Pricing)"
+                                  className="rounded-lg border border-[#070A2E]/15 bg-white px-3 py-2 text-xs focus:border-[#0090FF] focus:outline-none"
+                                />
+                                <input
+                                  type="text"
+                                  value={link.href}
+                                  aria-label={`Navigation link ${index + 1} URL`}
+                                  onChange={(e) => {
+                                    const next = brandDraft.navbar.navLinks.map((item, i) =>
+                                      i === index ? { ...item, href: e.target.value } : item
+                                    );
+                                    setBrandDraft({
+                                      ...brandDraft,
+                                      navbar: { ...brandDraft.navbar, navLinks: next },
+                                    });
+                                  }}
+                                  placeholder="Anchor / URL (e.g., #pricing)"
+                                  className="rounded-lg border border-[#070A2E]/15 bg-white px-3 py-2 text-xs focus:border-[#0090FF] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={brandDraft.navbar.navLinks.length <= 1}
+                                  onClick={() => {
+                                    const next = brandDraft.navbar.navLinks.filter(
+                                      (_item, i) => i !== index
+                                    );
+                                    setBrandDraft({
+                                      ...brandDraft,
+                                      navbar: { ...brandDraft.navbar, navLinks: next },
+                                    });
+                                  }}
+                                  aria-label={`Remove navigation link ${index + 1}`}
+                                  className="inline-flex h-9 w-9 items-center justify-center justify-self-end rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                          <p className="mt-2 text-[11px] leading-relaxed text-[#070A2E]/55">
+                            Use section anchors like <code>#features</code>,{' '}
+                            <code>#pricing</code>, <code>#hardware</code>, or full
+                            <code> https://</code> links. Up to 8 links.
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 )}

@@ -224,6 +224,47 @@ function isValidImageUrl(url: string): boolean {
   }
 }
 
+function isValidHref(href: string): boolean {
+  if (!href) return false;
+  if (href.startsWith('#') || href.startsWith('/')) return true;
+  try {
+    const parsed = new URL(href);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function storeImageDataUrl(
+  dataUrl: string,
+  prefix: string,
+  uploadsDir: string
+): { imageUrl: string } | { error: string } {
+  const match = /^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/i.exec(dataUrl);
+  if (!match) {
+    return { error: 'Please choose a PNG, JPG, WEBP, or GIF image file.' };
+  }
+  const rawExt = match[1].toLowerCase();
+  const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(match[2], 'base64');
+  } catch {
+    return { error: 'Could not read the selected image.' };
+  }
+  if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
+    return { error: 'Image must be 5 MB or smaller.' };
+  }
+  try {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+    const fileName = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
+    return { imageUrl: `/uploads/${fileName}` };
+  } catch {
+    return { error: 'Could not save the uploaded image right now.' };
+  }
+}
+
 function getAuthStatus(): AdminAuthStatus {
   const envPasscode = (process.env.ADMIN_PASSCODE ?? '').trim();
   if (envPasscode.length > 0) {
@@ -277,6 +318,8 @@ function buildDashboardData(): AdminDashboardData {
     orders,
     accounts,
     hero: db.hero,
+    navbar: db.navbar,
+    logo: db.logo,
   };
 }
 
@@ -301,6 +344,8 @@ async function startServer() {
     res.json({
       company: getCompanyInfo(),
       hero: db.hero,
+      navbar: db.navbar,
+      logo: db.logo,
       plans: [...db.plans].sort((a, b) => a.sortOrder - b.sortOrder),
       hardware: [...db.hardware].sort((a, b) => a.sortOrder - b.sortOrder),
       faqs: [...db.faqs].sort((a, b) => a.sortOrder - b.sortOrder),
@@ -1122,6 +1167,100 @@ async function startServer() {
     }
   });
 
+  // Admin Navbar & Logo Branding Management
+  app.put('/api/admin/branding', requireAdmin, (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const logoBody = (body.logo ?? {}) as Record<string, unknown>;
+    const navBody = (body.navbar ?? {}) as Record<string, unknown>;
+
+    const brandLead = cleanText(logoBody.brandLead, 20);
+    const brandHighlight = cleanText(logoBody.brandHighlight, 20);
+    const tagline = cleanText(logoBody.tagline, 60);
+    const imageUrl = cleanText(logoBody.imageUrl, 400);
+
+    if (!brandLead) {
+      res.status(400).json({ error: 'Please enter the logo brand name.' });
+      return;
+    }
+    if (imageUrl && !isValidImageUrl(imageUrl)) {
+      res.status(400).json({ error: 'Logo image must be a valid image path or URL.' });
+      return;
+    }
+
+    const offerBarText = cleanText(navBody.offerBarText, 160);
+    const offerBarPrice = cleanText(navBody.offerBarPrice, 30);
+    const offerBarLinkLabel = cleanText(navBody.offerBarLinkLabel, 40);
+    const offerBarLinkHref = cleanText(navBody.offerBarLinkHref, 200);
+    const contactLabel = cleanText(navBody.contactLabel, 40);
+    const customerLoginLabel = cleanText(navBody.customerLoginLabel, 40);
+    const demoButtonLabel = cleanText(navBody.demoButtonLabel, 40);
+
+    if (offerBarLinkHref && !isValidHref(offerBarLinkHref)) {
+      res.status(400).json({
+        error: 'Offer bar link must start with # or / or be a valid http(s) URL.',
+      });
+      return;
+    }
+
+    const rawLinks = Array.isArray(navBody.navLinks) ? navBody.navLinks : [];
+    const navLinks = rawLinks
+      .map((entry) => {
+        const item = (entry ?? {}) as Record<string, unknown>;
+        return {
+          label: cleanText(item.label, 30),
+          href: cleanText(item.href, 200),
+        };
+      })
+      .filter((link) => link.label.length > 0 && link.href.length > 0)
+      .slice(0, 8);
+
+    if (navLinks.length === 0) {
+      res.status(400).json({ error: 'Please add at least one navigation link.' });
+      return;
+    }
+    if (navLinks.some((link) => !isValidHref(link.href))) {
+      res.status(400).json({
+        error: 'Every navigation link must start with # or / or be a valid http(s) URL.',
+      });
+      return;
+    }
+
+    try {
+      const db = loadDatabase();
+      db.logo = {
+        brandLead,
+        brandHighlight: brandHighlight || 'iQ',
+        tagline,
+        imageUrl,
+      };
+      db.navbar = {
+        offerBarText: offerBarText || db.navbar.offerBarText,
+        offerBarPrice: offerBarPrice || db.navbar.offerBarPrice,
+        offerBarLinkLabel: offerBarLinkLabel || db.navbar.offerBarLinkLabel,
+        offerBarLinkHref: offerBarLinkHref || db.navbar.offerBarLinkHref,
+        navLinks,
+        contactLabel: contactLabel || 'Contact',
+        customerLoginLabel: customerLoginLabel || 'Customer Login',
+        demoButtonLabel: demoButtonLabel || 'Request Free Demo',
+      };
+      saveDatabase(db);
+      res.json({ logo: db.logo, navbar: db.navbar });
+    } catch (error) {
+      console.error('Failed to update branding:', error);
+      res.status(500).json({ error: 'Could not save navbar and logo changes.' });
+    }
+  });
+
+  app.post('/api/admin/logo/image', requireAdmin, (req, res) => {
+    const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
+    const result = storeImageDataUrl(dataUrl, 'logo', uploadsDir);
+    if ('error' in result) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+    res.status(201).json({ imageUrl: result.imageUrl });
+  });
+
   // Admin Hero Section Content Management
   app.put('/api/admin/hero', requireAdmin, (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
@@ -1187,36 +1326,12 @@ async function startServer() {
 
   app.post('/api/admin/hero/image', requireAdmin, (req, res) => {
     const dataUrl = typeof req.body?.dataUrl === 'string' ? req.body.dataUrl : '';
-    const match = /^data:image\/(png|jpe?g|webp|gif);base64,(.+)$/i.exec(dataUrl);
-    if (!match) {
-      res.status(400).json({
-        error: 'Please choose a PNG, JPG, WEBP, or GIF image file.',
-      });
+    const result = storeImageDataUrl(dataUrl, 'hero', uploadsDir);
+    if ('error' in result) {
+      res.status(400).json({ error: result.error });
       return;
     }
-    const rawExt = match[1].toLowerCase();
-    const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
-    let buffer: Buffer;
-    try {
-      buffer = Buffer.from(match[2], 'base64');
-    } catch {
-      res.status(400).json({ error: 'Could not read the selected image.' });
-      return;
-    }
-    if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
-      res.status(400).json({ error: 'Image must be 5 MB or smaller.' });
-      return;
-    }
-
-    try {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-      const fileName = `hero-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
-      fs.writeFileSync(path.join(uploadsDir, fileName), buffer);
-      res.status(201).json({ imageUrl: `/uploads/${fileName}` });
-    } catch (error) {
-      console.error('Failed to save hero image:', error);
-      res.status(500).json({ error: 'Could not upload the hero image right now.' });
-    }
+    res.status(201).json({ imageUrl: result.imageUrl });
   });
 
   // Admin Payment Request Approval & Customer Login Management

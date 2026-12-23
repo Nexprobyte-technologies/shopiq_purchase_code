@@ -9,10 +9,17 @@ import type {
   FaqItem,
   HardwareProduct,
   HeroContent,
+  LogoContent,
+  NavbarContent,
   PaymentOrderRecord,
   PricingPlan,
 } from '../src/types/shopiq.ts';
-import { COMPANY_INFO, DEFAULT_HERO_CONTENT } from '../src/types/shopiq.ts';
+import {
+  COMPANY_INFO,
+  DEFAULT_HERO_CONTENT,
+  DEFAULT_LOGO_CONTENT,
+  DEFAULT_NAVBAR_CONTENT,
+} from '../src/types/shopiq.ts';
 
 export interface AdminCredential {
   username: string;
@@ -38,6 +45,8 @@ export interface ShopiQDatabase {
   version: number;
   adminCredential: AdminCredential | null;
   hero: HeroContent;
+  navbar: NavbarContent;
+  logo: LogoContent;
   plans: PricingPlan[];
   hardware: HardwareProduct[];
   faqs: FaqItem[];
@@ -280,6 +289,8 @@ function createDefaultDatabase(): ShopiQDatabase {
     version: 1,
     adminCredential: createDefaultAdminCredential(),
     hero: DEFAULT_HERO_CONTENT,
+    navbar: DEFAULT_NAVBAR_CONTENT,
+    logo: DEFAULT_LOGO_CONTENT,
     plans: INITIAL_PLANS,
     hardware: INITIAL_HARDWARE,
     faqs: INITIAL_FAQS,
@@ -333,6 +344,18 @@ export function loadDatabase(): ShopiQDatabase {
           Array.isArray(parsed.hero?.bullets) && parsed.hero.bullets.length > 0
             ? parsed.hero.bullets
             : DEFAULT_HERO_CONTENT.bullets,
+      },
+      navbar: {
+        ...DEFAULT_NAVBAR_CONTENT,
+        ...(parsed.navbar ?? {}),
+        navLinks:
+          Array.isArray(parsed.navbar?.navLinks) && parsed.navbar.navLinks.length > 0
+            ? parsed.navbar.navLinks
+            : DEFAULT_NAVBAR_CONTENT.navLinks,
+      },
+      logo: {
+        ...DEFAULT_LOGO_CONTENT,
+        ...(parsed.logo ?? {}),
       },
       plans:
         Array.isArray(parsed.plans) && parsed.plans.length > 0

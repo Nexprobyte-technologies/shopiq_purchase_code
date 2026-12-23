@@ -1,18 +1,19 @@
 import { Globe, Lock, MapPin, Phone } from 'lucide-react';
-import { COMPANY_INFO, LIVE_DEMO_URL } from '../types/shopiq.ts';
+import { DEFAULT_LOGO_CONTENT, COMPANY_INFO, LIVE_DEMO_URL, type LogoContent } from '../types/shopiq.ts';
 import { ShopiQLogo } from './ShopiQLogo.tsx';
 
 interface FooterProps {
   onOpenAdmin: () => void;
+  logo?: LogoContent;
 }
 
-export function Footer({ onOpenAdmin }: FooterProps) {
+export function Footer({ onOpenAdmin, logo = DEFAULT_LOGO_CONTENT }: FooterProps) {
   return (
     <footer className="bg-[#070A2E] text-white">
       <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-[1.3fr_0.8fr_0.8fr_1.1fr]">
           <div>
-            <ShopiQLogo variant="light" size="md" showTagline />
+            <ShopiQLogo variant="light" size="md" showTagline content={logo} />
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-white/70">
               Smart GST &amp; Non-GST billing software paired with thermal printers and
               barcode scanners. Powered by {COMPANY_INFO.poweredBy}.

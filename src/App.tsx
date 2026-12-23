@@ -17,10 +17,14 @@ import { WhatsAppButton } from './components/WhatsAppButton.tsx';
 import { WhyChooseSection } from './components/WhyChooseSection.tsx';
 import {
   DEFAULT_HERO_CONTENT,
+  DEFAULT_LOGO_CONTENT,
+  DEFAULT_NAVBAR_CONTENT,
   type CatalogResponse,
   type FaqItem,
   type HardwareProduct,
   type HeroContent,
+  type LogoContent,
+  type NavbarContent,
   type PricingPlan,
 } from './types/shopiq.ts';
 
@@ -35,6 +39,8 @@ export default function App() {
     isAdminLocation() ? 'admin' : 'storefront'
   );
   const [hero, setHero] = useState<HeroContent>(DEFAULT_HERO_CONTENT);
+  const [navbar, setNavbar] = useState<NavbarContent>(DEFAULT_NAVBAR_CONTENT);
+  const [logo, setLogo] = useState<LogoContent>(DEFAULT_LOGO_CONTENT);
   const [plans, setPlans] = useState<PricingPlan[]>([]);
   const [hardware, setHardware] = useState<HardwareProduct[]>([]);
   const [faqs, setFaqs] = useState<FaqItem[]>([]);
@@ -56,6 +62,12 @@ export default function App() {
       const data = (await res.json()) as CatalogResponse;
       if (data.hero) {
         setHero(data.hero);
+      }
+      if (data.navbar) {
+        setNavbar(data.navbar);
+      }
+      if (data.logo) {
+        setLogo(data.logo);
       }
       setPlans(data.plans);
       setHardware(data.hardware);
@@ -125,6 +137,7 @@ export default function App() {
       <AdminDashboard
         onBack={handleBackToStorefront}
         onCatalogUpdated={fetchCatalog}
+        logo={logo}
       />
     );
   }
@@ -135,6 +148,8 @@ export default function App() {
         onOpenDemo={handleOpenDemo}
         onOpenAdmin={handleOpenAdmin}
         onOpenCustomerLogin={() => setCustomerLoginOpen(true)}
+        navbar={navbar}
+        logo={logo}
       />
 
       <main>
@@ -190,7 +205,7 @@ export default function App() {
         />
       </main>
 
-      <Footer onOpenAdmin={handleOpenAdmin} />
+      <Footer onOpenAdmin={handleOpenAdmin} logo={logo} />
       <WhatsAppButton />
       {checkoutPlan && (
         <CheckoutModal

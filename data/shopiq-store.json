@@ -21,6 +21,43 @@
     ],
     "imageUrl": "/uploads/hero-1797920838883-4e5ddc31.webp"
   },
+  "navbar": {
+    "offerBarText": "Limited-Period Offer: Complete Billing Software + Hardware Bundles starting at",
+    "offerBarPrice": "₹3,599",
+    "offerBarLinkLabel": "View Plans",
+    "offerBarLinkHref": "#pricing",
+    "navLinks": [
+      {
+        "label": "Features",
+        "href": "#features"
+      },
+      {
+        "label": "Pricing",
+        "href": "#pricing"
+      },
+      {
+        "label": "Hardware",
+        "href": "#hardware"
+      },
+      {
+        "label": "Businesses",
+        "href": "#businesses"
+      },
+      {
+        "label": "FAQ",
+        "href": "#faq"
+      }
+    ],
+    "contactLabel": "Contact",
+    "customerLoginLabel": "Customer Login",
+    "demoButtonLabel": "Request Free Demo"
+  },
+  "logo": {
+    "brandLead": "Shop",
+    "brandHighlight": "iQ",
+    "tagline": "Billing Software",
+    "imageUrl": "/uploads/logo-1798025069171-46961b7f.jpg"
+  },
   "plans": [
     {
       "id": "plan-starter",
@@ -276,7 +313,8 @@
       "status": "Converted",
       "notes": "Payment demopay-7e6d9483 received for ₹5999. Confirm in Payment Requests and create customer login. Confirmed. Customer login \"shop01\" created.",
       "createdAt": "2026-12-22T06:51:52.232Z",
-      "updatedAt": "2026-12-22T06:55:01.961Z"
+      "updatedAt": "2026-12-22T06:55:01.961Z",
+      "purchaseUrl": ""
     },
     {
       "id": "enq-2caefb98",
@@ -295,7 +333,8 @@
       "status": "Converted",
       "notes": "Payment demopay-99f162a3 received for ₹3599. Confirm in Payment Requests and create customer login. Confirmed. Customer login \"shop563210\" created.",
       "createdAt": "2026-12-22T04:44:03.507Z",
-      "updatedAt": "2026-12-22T04:48:21.332Z"
+      "updatedAt": "2026-12-22T04:48:21.332Z",
+      "purchaseUrl": ""
     },
     {
       "id": "enq-3fb5826c",
@@ -314,7 +353,8 @@
       "status": "Converted",
       "notes": "Razorpay payment demopay-ff17b8a2 captured for ₹5999. Confirmed. Customer login \"shop862199\" created.",
       "createdAt": "2026-12-21T12:52:25.808Z",
-      "updatedAt": "2026-12-22T04:37:32.223Z"
+      "updatedAt": "2026-12-22T04:37:32.223Z",
+      "purchaseUrl": ""
     },
     {
       "id": "enq-c46aef15",
@@ -333,7 +373,8 @@
       "status": "Converted",
       "notes": "Razorpay payment demopay-40b2d336 captured for ₹5999.",
       "createdAt": "2026-12-21T12:16:29.195Z",
-      "updatedAt": "2026-12-21T12:16:29.195Z"
+      "updatedAt": "2026-12-21T12:16:29.195Z",
+      "purchaseUrl": ""
     },
     {
       "id": "enq-51fe4e9c",
@@ -352,7 +393,8 @@
       "status": "Converted",
       "notes": "Razorpay payment demopay-de86e240 captured for ₹3599.",
       "createdAt": "2026-12-21T10:25:50.459Z",
-      "updatedAt": "2026-12-21T10:25:50.459Z"
+      "updatedAt": "2026-12-21T10:25:50.459Z",
+      "purchaseUrl": ""
     },
     {
       "id": "enq-4af0d803",
@@ -371,7 +413,8 @@
       "status": "Converted",
       "notes": "Razorpay payment demopay-a971b8c4 captured for ₹3599.",
       "createdAt": "2026-12-21T10:19:17.744Z",
-      "updatedAt": "2026-12-21T10:19:17.744Z"
+      "updatedAt": "2026-12-21T10:19:17.744Z",
+      "purchaseUrl": ""
     }
   ],
   "orders": [
