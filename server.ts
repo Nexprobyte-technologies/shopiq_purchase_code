@@ -499,6 +499,131 @@ async function startServer() {
     }
   });
 
+  // Public Pay Now Request: records the enquiry and a payment request for admin
+  app.post('/api/payments/request', async (req, res) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const customer = (body.customer ?? {}) as Record<string, unknown>;
+    const planIdRaw = cleanText(body.planId, 60);
+    const name = cleanText(customer.name, 100);
+    const phoneRaw = cleanText(customer.phone, 24);
+    const phoneDigits = phoneRaw.replace(/\D/g, '');
+    const email = cleanText(customer.email, 140);
+    const businessName = cleanText(customer.businessName, 140);
+    const city = cleanText(customer.city, 100);
+    const notes = cleanMultiline(body.notes ?? customer.notes, 600);
+
+    if (name.length < 2) {
+      res.status(400).json({ error: 'Please enter your full name (at least 2 characters).' });
+      return;
+    }
+    if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+      res.status(400).json({ error: 'Please enter a valid 10-digit phone or WhatsApp number.' });
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+
+    try {
+      const db = loadDatabase();
+      const plan = db.plans.find(
+        (p) =>
+          p.id === planIdRaw ||
+          p.code.toLowerCase() === planIdRaw.toLowerCase() ||
+          p.name.toLowerCase() === planIdRaw.toLowerCase()
+      );
+      if (!plan) {
+        res.status(404).json({ error: 'Selected plan was not found.' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const normalizedPhone = phoneDigits.slice(-10);
+      let customerRecord = db.customers.find(
+        (c) => c.phone.replace(/\D/g, '').slice(-10) === normalizedPhone
+      );
+      if (customerRecord) {
+        customerRecord.name = name || customerRecord.name;
+        customerRecord.email = email || customerRecord.email;
+        customerRecord.businessName = businessName || customerRecord.businessName;
+        customerRecord.city = city || customerRecord.city;
+        customerRecord.updatedAt = now;
+      } else {
+        customerRecord = {
+          id: createId('cust'),
+          name,
+          phone: phoneDigits,
+          email,
+          businessName,
+          businessType: '',
+          city,
+          createdAt: now,
+          updatedAt: now,
+        };
+        db.customers.push(customerRecord);
+      }
+
+      const enquiry = {
+        id: createId('enq'),
+        customerId: customerRecord.id,
+        type: 'plan' as EnquiryType,
+        name,
+        phone: phoneDigits,
+        email,
+        businessName,
+        businessType: '',
+        city,
+        selectedPlan: plan.name,
+        selectedHardware: '',
+        gstMode: 'Both' as const,
+        purchaseUrl: '',
+        message: `Pay Now request for the ${plan.name} plan (₹${plan.offerPrice} offer price).${notes ? ` Notes: ${notes}` : ''}`,
+        status: 'New' as EnquiryStatus,
+        notes: '',
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.enquiries.unshift(enquiry);
+
+      const order: PaymentOrderRecord = {
+        id: createId('ord'),
+        planId: plan.id,
+        planName: plan.name,
+        amount: Math.round(plan.offerPrice * 100),
+        currency: getPaymentCurrency(),
+        status: 'paid',
+        approvalStatus: 'pending',
+        approvedAt: '',
+        loginUsername: '',
+        purchaseUrl: '',
+        razorpayOrderId: '',
+        razorpayPaymentId: '',
+        customerName: name,
+        phone: phoneDigits,
+        email,
+        businessName,
+        city,
+        notes: `Pay Now clicked for ${plan.name} (₹${plan.offerPrice}). Payment via Razorpay link — verify receipt before confirming.${notes ? ` Notes: ${notes}` : ''}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.orders.unshift(order);
+
+      saveDatabase(db);
+      await persistOrderToPostgres(order);
+
+      res.status(201).json({
+        success: true,
+        enquiryId: enquiry.id,
+        orderId: order.id,
+      });
+    } catch (error) {
+      console.error('Failed to create Pay Now request:', error);
+      res.status(500).json({ error: 'Unable to start your request right now. Please try again.' });
+    }
+  });
+
   // Payment Gateway (Razorpay) Routes
   app.get('/api/payments/config', (_req, res) => {
     res.json(getPaymentConfig());

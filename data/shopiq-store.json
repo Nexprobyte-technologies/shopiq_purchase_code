@@ -301,9 +301,9 @@
       "email": "muralivj006@gmail.com",
       "businessName": "billing",
       "businessType": "",
-      "city": "Coimbatore",
+      "city": "3683",
       "createdAt": "2026-12-24T14:13:16.507Z",
-      "updatedAt": "2026-12-24T14:13:16.507Z"
+      "updatedAt": "2026-12-24T15:02:12.460Z"
     },
     {
       "id": "cust-1579fa29",
@@ -318,6 +318,26 @@
     }
   ],
   "enquiries": [
+    {
+      "id": "enq-7d994d5e",
+      "customerId": "cust-db0ccc38",
+      "type": "plan",
+      "name": "Mr. Murali",
+      "phone": "09047018300",
+      "email": "muralivj006@gmail.com",
+      "businessName": "billing",
+      "businessType": "",
+      "city": "3683",
+      "selectedPlan": "STARTER",
+      "selectedHardware": "",
+      "gstMode": "Both",
+      "purchaseUrl": "",
+      "message": "Pay Now request for the STARTER plan (₹3599 offer price).",
+      "status": "New",
+      "notes": "",
+      "createdAt": "2026-12-24T15:02:12.460Z",
+      "updatedAt": "2026-12-24T15:02:12.460Z"
+    },
     {
       "id": "enq-2d09f7b8",
       "customerId": "cust-1579fa29",
@@ -340,6 +360,28 @@
     }
   ],
   "orders": [
+    {
+      "id": "ord-eb373a0d",
+      "planId": "plan-starter",
+      "planName": "STARTER",
+      "amount": 359900,
+      "currency": "INR",
+      "status": "paid",
+      "approvalStatus": "approved",
+      "approvedAt": "2026-12-24T15:02:56.335Z",
+      "loginUsername": "shop018300",
+      "purchaseUrl": "https://permium-billing-software.vercel.app/",
+      "razorpayOrderId": "",
+      "razorpayPaymentId": "",
+      "customerName": "Mr. Murali",
+      "phone": "09047018300",
+      "email": "muralivj006@gmail.com",
+      "businessName": "billing",
+      "city": "3683",
+      "notes": "Pay Now clicked for STARTER (₹3599). Payment via Razorpay link — verify receipt before confirming.",
+      "createdAt": "2026-12-24T15:02:12.460Z",
+      "updatedAt": "2026-12-24T15:02:56.335Z"
+    },
     {
       "id": "enq-2d09f7b8",
       "planId": "plan-growth",
@@ -374,6 +416,17 @@
       "active": true,
       "createdAt": "2026-12-24T14:42:21.925Z",
       "updatedAt": "2026-12-24T14:42:21.925Z"
+    },
+    {
+      "id": "acct-c4d2c91d",
+      "customerId": "cust-db0ccc38",
+      "orderId": "ord-eb373a0d",
+      "username": "shop018300",
+      "salt": "f49798af553836d9b2003205fbb640bd",
+      "hash": "de4cb7ea08f92e7377f0b203bd63a64a5f13e5868f30081601015fa57c73b43d9a05bccd4916796ffb4005df0cbf1d16fbabc9a50d0d95207030b0a97904ffed",
+      "active": true,
+      "createdAt": "2026-12-24T15:02:56.335Z",
+      "updatedAt": "2026-12-24T15:02:56.335Z"
     }
   ]
 }

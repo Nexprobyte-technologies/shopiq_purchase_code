@@ -32,7 +32,9 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<{
+    mode: 'whatsapp' | 'pay';
     enquiryId: string;
+    orderId?: string;
     whatsappUrl: string;
   } | null>(null);
 
@@ -51,23 +53,44 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
     };
   }, [onClose, submitting]);
 
-  const handleSubmit = async (event: FormEvent) => {
-    event.preventDefault();
+  const validateDetails = (): string | null => {
     setError('');
-
     const digits = phone.replace(/\D/g, '');
     if (name.trim().length < 2) {
       setError('Please enter your full name.');
-      return;
+      return null;
     }
     if (digits.length < 10 || digits.length > 15) {
       setError('Please enter a valid 10-digit phone or WhatsApp number.');
-      return;
+      return null;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Please enter a valid email address.');
-      return;
+      return null;
     }
+    return digits;
+  };
+
+  const buildWhatsAppOrderUrl = (digits: string, enquiryId: string, orderId: string) => {
+    const waLines = [
+      `Hello ShopiQ Team, I would like to buy the ${plan.name} plan.`,
+      `Plan: ${plan.name} — ${formatINR(plan.offerPrice)}`,
+      `Name: ${name.trim()}`,
+      `Phone: ${digits}`,
+      email.trim() ? `Email: ${email.trim()}` : '',
+      businessName.trim() ? `Business: ${businessName.trim()}` : '',
+      city.trim() ? `City: ${city.trim()}` : '',
+      notes.trim() ? `Notes: ${notes.trim()}` : '',
+      enquiryId ? `Reference ID: ${enquiryId}` : '',
+      orderId ? `Order ID: ${orderId}` : '',
+    ].filter(Boolean);
+    return buildWhatsAppLink(waLines.join('\n'));
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const digits = validateDetails();
+    if (!digits) return;
 
     setSubmitting(true);
     const whatsappWindow = window.open('', '_blank');
@@ -108,20 +131,9 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
       }
 
       const enquiryId = data.enquiryId || '';
-      const waLines = [
-        `Hello ShopiQ Team, I would like to buy the ${plan.name} plan.`,
-        `Plan: ${plan.name} — ${formatINR(plan.offerPrice)}`,
-        `Name: ${name.trim()}`,
-        `Phone: ${digits}`,
-        email.trim() ? `Email: ${email.trim()}` : '',
-        businessName.trim() ? `Business: ${businessName.trim()}` : '',
-        city.trim() ? `City: ${city.trim()}` : '',
-        notes.trim() ? `Notes: ${notes.trim()}` : '',
-        enquiryId ? `Reference ID: ${enquiryId}` : '',
-      ].filter(Boolean);
-      const whatsappUrl = buildWhatsAppLink(waLines.join('\n'));
+      const whatsappUrl = buildWhatsAppOrderUrl(digits, enquiryId, '');
 
-      setSuccess({ enquiryId, whatsappUrl });
+      setSuccess({ mode: 'whatsapp', enquiryId, whatsappUrl });
 
       if (whatsappWindow) {
         whatsappWindow.location.href = whatsappUrl;
@@ -133,6 +145,61 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
         whatsappWindow.close();
       }
       setError(err instanceof Error ? err.message : 'Unable to send your request.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePayNow = async () => {
+    const digits = validateDetails();
+    if (!digits) return;
+
+    setSubmitting(true);
+    const payWindow = window.open('', '_blank');
+
+    try {
+      const response = await fetch('/api/payments/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          planId: plan.id,
+          customer: {
+            name: name.trim(),
+            phone: digits,
+            email: email.trim(),
+            businessName: businessName.trim(),
+            city: city.trim(),
+          },
+          notes: notes.trim(),
+        }),
+      });
+
+      const data = (await response.json()) as {
+        error?: string;
+        enquiryId?: string;
+        orderId?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Could not create your payment request. Please try again.');
+      }
+
+      const enquiryId = data.enquiryId || '';
+      const orderId = data.orderId || '';
+      const whatsappUrl = buildWhatsAppOrderUrl(digits, enquiryId, orderId);
+
+      setSuccess({ mode: 'pay', enquiryId, orderId, whatsappUrl });
+
+      if (payWindow) {
+        payWindow.location.href = PAY_NOW_URL;
+      } else {
+        window.open(PAY_NOW_URL, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      if (payWindow) {
+        payWindow.close();
+      }
+      setError(err instanceof Error ? err.message : 'Unable to create your payment request.');
     } finally {
       setSubmitting(false);
     }
@@ -169,12 +236,23 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
               <CheckCircle2 className="h-9 w-9 text-emerald-600" />
             </div>
             <h3 className="mt-5 font-display text-2xl font-bold text-[#070A2E]">
-              Request Sent!
+              {success.mode === 'pay' ? 'Payment Request Created!' : 'Request Sent!'}
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-[#070A2E]/70">
-              Thank you for choosing the <strong>{plan.name}</strong> bundle. Your details
-              have been sent to the admin panel and your WhatsApp chat has been opened. After
-              approval, the admin will create your login username and password.
+              {success.mode === 'pay' ? (
+                <>
+                  Thank you for choosing the <strong>{plan.name}</strong> bundle. Your details
+                  have been sent to the admin panel&apos;s <strong>Enquiries</strong> and{' '}
+                  <strong>Payment Requests</strong>. Complete your payment on Razorpay — after
+                  verification, the admin will create your login username and password.
+                </>
+              ) : (
+                <>
+                  Thank you for choosing the <strong>{plan.name}</strong> bundle. Your details
+                  have been sent to the admin panel and your WhatsApp chat has been opened.
+                  After approval, the admin will create your login username and password.
+                </>
+              )}
             </p>
             {success.enquiryId && (
               <div className="mx-auto mt-5 max-w-xs rounded-2xl border border-[#070A2E]/10 bg-[#F6F4FF] px-4 py-3 text-left text-xs text-[#070A2E]/75">
@@ -182,9 +260,17 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
                   <span className="font-semibold text-[#070A2E]">Reference ID:</span>{' '}
                   {success.enquiryId}
                 </p>
+                {success.orderId && (
+                  <p className="mt-1">
+                    <span className="font-semibold text-[#070A2E]">Payment Request ID:</span>{' '}
+                    {success.orderId}
+                  </p>
+                )}
                 <p className="mt-1">
-                  <span className="font-semibold text-[#070A2E]">Status:</span> Pending admin
-                  approval
+                  <span className="font-semibold text-[#070A2E]">Status:</span>{' '}
+                  {success.mode === 'pay'
+                    ? 'Pending payment verification'
+                    : 'Pending admin approval'}
                 </p>
               </div>
             )}
@@ -192,7 +278,18 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
               Once the admin approves your request, sign in with the username and password
               provided by the admin to access your purchase.
             </p>
-            <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+            {success.mode === 'pay' && (
+              <a
+                href={PAY_NOW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-transform hover:scale-[1.01]"
+              >
+                <CreditCard className="h-4 w-4" />
+                <span>Pay Now on Razorpay</span>
+              </a>
+            )}
+            <div className="mt-3 flex flex-col gap-2.5 sm:flex-row">
               <a
                 href={success.whatsappUrl}
                 target="_blank"
@@ -369,15 +466,19 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
                 />
               </div>
 
-              <a
-                href={PAY_NOW_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-transform duration-150 hover:scale-[1.01]"
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handlePayNow()}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-transform duration-150 hover:scale-[1.01] disabled:cursor-not-allowed disabled:opacity-70"
               >
-                <CreditCard className="h-4 w-4" />
+                {submitting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CreditCard className="h-4 w-4" />
+                )}
                 <span>Pay Now — {formatINR(plan.offerPrice)}</span>
-              </a>
+              </button>
 
               <button
                 type="submit"
