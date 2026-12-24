@@ -1,1 +1,34 @@
 
+name: ShopiQ Automatic Deployment
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to MilesWeb
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout GitHub Repository
+        uses: actions/checkout@v4
+
+      - name: Connect to MilesWeb and Check Deployment
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT }}
+          script: |
+            echo "SSH connection successful"
+            echo "Deployment path:"
+            echo "${{ secrets.DEPLOY_PATH }}"
+            test -d "${{ secrets.DEPLOY_PATH }}"
+            echo "Deployment directory exists"
+            echo "Current application process:"
+            ps aux | grep '[n]ode.*server.ts' || true
+
