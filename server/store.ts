@@ -301,6 +301,72 @@ function createDefaultDatabase(): ShopiQDatabase {
   };
 }
 
+function findPlanForEnquiry(
+  db: ShopiQDatabase,
+  enquiry: EnquiryRecord
+): PricingPlan | null {
+  const wanted = enquiry.selectedPlan.trim().toLowerCase();
+  if (!wanted) return null;
+  return (
+    db.plans.find(
+      (p) =>
+        p.name.trim().toLowerCase() === wanted ||
+        p.code.trim().toLowerCase() === wanted ||
+        p.id.trim().toLowerCase() === wanted
+    ) ?? null
+  );
+}
+
+export function createOrderFromEnquiry(
+  db: ShopiQDatabase,
+  enquiry: EnquiryRecord,
+  username: string,
+  purchaseUrl: string
+): PaymentOrderRecord {
+  const plan = findPlanForEnquiry(db, enquiry);
+  const now = new Date().toISOString();
+  return {
+    id: enquiry.id,
+    planId: plan?.id ?? '',
+    planName: enquiry.selectedPlan || plan?.name || 'ShopiQ Bundle',
+    amount: plan ? Math.round(plan.offerPrice * 100) : 0,
+    currency: 'INR',
+    status: 'paid',
+    approvalStatus: 'approved',
+    approvedAt: now,
+    loginUsername: username,
+    purchaseUrl,
+    razorpayOrderId: '',
+    razorpayPaymentId: '',
+    customerName: enquiry.name,
+    phone: enquiry.phone,
+    email: enquiry.email,
+    businessName: enquiry.businessName,
+    city: enquiry.city,
+    notes: `Approved from enquiry ${enquiry.id}. Customer login "${username}" created.`,
+    createdAt: enquiry.createdAt || now,
+    updatedAt: now,
+  };
+}
+
+function syncApprovedEnquiriesToOrders(db: ShopiQDatabase): boolean {
+  let changed = false;
+  for (const account of db.accounts) {
+    if (db.orders.some((o) => o.id === account.orderId)) {
+      continue;
+    }
+    const enquiry = db.enquiries.find((e) => e.id === account.orderId);
+    if (!enquiry || enquiry.status !== 'Converted') {
+      continue;
+    }
+    db.orders.unshift(
+      createOrderFromEnquiry(db, enquiry, account.username, enquiry.purchaseUrl || '')
+    );
+    changed = true;
+  }
+  return changed;
+}
+
 let cachedDb: ShopiQDatabase | null = null;
 
 function ensureDataDir(): void {
@@ -385,7 +451,11 @@ export function loadDatabase(): ShopiQDatabase {
       accounts: Array.isArray(parsed.accounts) ? parsed.accounts : [],
     };
 
-    cachedDb = db;
+    if (syncApprovedEnquiriesToOrders(db)) {
+      saveDatabase(db);
+    } else {
+      cachedDb = db;
+    }
     return db;
   } catch (error) {
     console.error('Failed to read store file, initializing clean default store:', error);

@@ -587,7 +587,10 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
       setApprovingEnquiryId(null);
       setApprovalDraft(null);
       await loadDashboard();
-      showNotice('ok', `Request approved. Customer login "${username}" created.`);
+      showNotice(
+        'ok',
+        `Request approved. Customer login "${username}" created and moved to Payment Requests.`
+      );
     } catch (err) {
       showNotice(
         'err',
@@ -2309,10 +2312,10 @@ export function AdminDashboard({ onBack, onCatalogUpdated, logo }: AdminDashboar
                 <CreditCard className="h-4 w-4" />
               </span>
               <span>
-                When a customer pays from the website, the payment appears here. Confirm the
-                payment and create a username and password — the customer can then sign in
-                from the website&apos;s <strong className="text-[#070A2E]">Customer Login</strong>{' '}
-                to access their purchase.
+                When an enquiry is approved or a customer pays from the website, the request
+                appears here automatically. The customer can then sign in from the
+                website&apos;s <strong className="text-[#070A2E]">Customer Login</strong> with
+                the username and password you created.
               </span>
             </div>
 

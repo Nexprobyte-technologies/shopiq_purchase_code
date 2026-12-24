@@ -20,6 +20,7 @@ import type {
 import {
   constantTimeEqualString,
   createId,
+  createOrderFromEnquiry,
   getCompanyInfo,
   hashPassword,
   loadDatabase,
@@ -1031,8 +1032,12 @@ async function startServer() {
       enquiry.notes = `${enquiry.notes ? `${enquiry.notes} ` : ''}Approved. Customer login "${username}" created.`.trim();
       enquiry.updatedAt = now;
 
+      db.orders = db.orders.filter((o) => o.id !== enquiry.id);
+      const order = createOrderFromEnquiry(db, enquiry, username, purchaseUrl);
+      db.orders.unshift(order);
+
       saveDatabase(db);
-      res.json({ enquiry, account: toPublicAccount(account) });
+      res.json({ enquiry, account: toPublicAccount(account), order });
     } catch (error) {
       console.error('Failed to approve enquiry:', error);
       res.status(500).json({ error: 'Could not approve request and create login.' });
@@ -1050,6 +1055,7 @@ async function startServer() {
       }
       db.enquiries.splice(index, 1);
       db.accounts = db.accounts.filter((a) => a.orderId !== id);
+      db.orders = db.orders.filter((o) => o.id !== id);
       saveDatabase(db);
       res.json({ success: true });
     } catch (error) {
@@ -1652,9 +1658,9 @@ async function startServer() {
       order.approvalStatus = 'rejected';
       order.updatedAt = now;
 
-      const relatedEnquiry = db.enquiries.find(
-        (e) => e.type === 'plan' && e.message.includes(order.id)
-      );
+      const relatedEnquiry =
+        db.enquiries.find((e) => e.id === order.id) ??
+        db.enquiries.find((e) => e.type === 'plan' && e.message.includes(order.id));
       if (relatedEnquiry) {
         relatedEnquiry.status = 'Closed';
         relatedEnquiry.updatedAt = now;
@@ -1793,11 +1799,23 @@ async function startServer() {
         return;
       }
       const order = db.orders.find((o) => o.id === account.orderId);
-      if (!order || order.approvalStatus !== 'approved') {
-        res.status(403).json({
-          error: 'Your purchase is not confirmed by admin yet. Please try again later.',
-        });
-        return;
+      if (order) {
+        if (order.approvalStatus !== 'approved') {
+          res.status(403).json({
+            error: 'Your purchase is not confirmed by admin yet. Please try again later.',
+          });
+          return;
+        }
+      } else {
+        const approvedEnquiry = db.enquiries.find(
+          (e) => e.id === account.orderId && e.status === 'Converted'
+        );
+        if (!approvedEnquiry) {
+          res.status(403).json({
+            error: 'Your purchase is not confirmed by admin yet. Please try again later.',
+          });
+          return;
+        }
       }
       const token = issueCustomerSessionToken(account.id);
       res.json({ token, session: buildCustomerSession(account) });

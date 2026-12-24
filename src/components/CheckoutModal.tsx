@@ -1,5 +1,6 @@
 import {
   CheckCircle2,
+  CreditCard,
   Loader2,
   MessageCircle,
   Send,
@@ -10,6 +11,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
   buildWhatsAppLink,
   formatINR,
+  PAY_NOW_URL,
   type PricingPlan,
 } from '../types/shopiq.ts';
 
@@ -366,6 +368,16 @@ export function CheckoutModal({ plan, onClose, onOpenCustomerLogin }: CheckoutMo
                   className="mt-1.5 w-full rounded-xl border border-[#070A2E]/15 bg-[#F6F4FF]/40 px-3.5 py-2.5 text-sm text-[#070A2E] placeholder:text-[#070A2E]/40 focus:border-[#0090FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0090FF]/20"
                 />
               </div>
+
+              <a
+                href={PAY_NOW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-emerald-600/25 transition-transform duration-150 hover:scale-[1.01]"
+              >
+                <CreditCard className="h-4 w-4" />
+                <span>Pay Now — {formatINR(plan.offerPrice)}</span>
+              </a>
 
               <button
                 type="submit"

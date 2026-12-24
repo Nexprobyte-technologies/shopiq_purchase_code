@@ -268,6 +268,8 @@ export const LIVE_DEMO_URL = 'https://beamish-mandazi-8a32a0.netlify.app/';
 
 export const PAYMENT_SUCCESS_URL = 'https://permium-billing-software.vercel.app/';
 
+export const PAY_NOW_URL = 'https://razorpay.me/@sivaranganbalakrishnan';
+
 export const DEFAULT_HERO_CONTENT: HeroContent = {
   eyebrow: 'GST & Non-GST POS Software · By Nexprobyte Technologies',
   titleLead: 'Smart Billing.',
